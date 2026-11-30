@@ -2,6 +2,7 @@ import os
 import json
 import time
 from dotenv import load_dotenv
+from openrouter_models import LAST_KNOWN_GOOD_FREE_MODEL
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import PromptTemplate
 from langchain_core.tools import StructuredTool
@@ -69,7 +70,7 @@ def _get_llm():
     if not api_key:
         return None
     base_url = os.getenv("OPENAI_BASE_URL") or "https://openrouter.ai/api/v1"
-    model = os.getenv("OPENROUTER_MODEL", "tngtech/deepseek-r1t2-chimera:free")
+    model = os.getenv("OPENROUTER_MODEL") or LAST_KNOWN_GOOD_FREE_MODEL
 
     desired = {"api_key": api_key, "base_url": base_url, "model": model}
     # Rebuild the LLM client if config changed (e.g., user switched models)
@@ -98,10 +99,10 @@ def _llm_for_model(model: str):
     return ChatOpenAI(api_key=api_key, base_url=base_url, model=model, **_llm_network_kwargs())
 
 def _should_advance_model_chain(error: Exception) -> bool:
-    """True for rate-limit / empty-response failures worth a different model.
+    """True for model-specific availability failures worth a different model.
 
-    Any other error (auth, network) stays on the current model and uses the
-    plain retry loop instead.
+    Authentication and generic network errors stay on the current model and
+    use the plain retry loop instead.
     """
     message = str(error).lower()
     return (
@@ -109,6 +110,10 @@ def _should_advance_model_chain(error: Exception) -> bool:
         or "429" in str(error)
         or "rate limit" in message
         or "empty response" in message
+        or "404" in str(error)
+        or "not found" in message
+        or "not a valid model" in message
+        or "unavailable for free" in message
     )
 
 # --- Token budget guard (cost control) ---

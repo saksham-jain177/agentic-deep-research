@@ -18,6 +18,12 @@ import os
 import time
 from dotenv import load_dotenv
 from docx import Document
+
+# Explicit opt-in only. When enabled, the Streamlit app skips every provider
+# status/model/key-validation request and serves only deterministic demo data.
+WEBAPP_MOCK_MODE = os.getenv("WEBAPP_MOCK_MODE", "false").strip().lower() in {
+    "1", "true", "yes", "on"
+}
 from docx.shared import Pt, Inches
 
 # Set up logging
@@ -912,6 +918,11 @@ def generate_docx(query, data, summary, deep_research=False):
 
 # Streamlit app setup
 st.title("Deep Research AI Agent")
+if WEBAPP_MOCK_MODE:
+    st.warning(
+        "OFFLINE DEMO MODE — this run uses a fixed climate/agriculture sample, "
+        "not your query. No API keys, provider calls, or quota are used."
+    )
 st.write("Enter a query to research and get a detailed response using Tavily and OpenRouter.")
 
 # Load .env dynamically on each run to reflect external changes
@@ -922,7 +933,9 @@ except Exception:
 
 # Sidebar: Status and Info
 st.sidebar.header("OpenRouter Status")
-if check_openrouter_status():
+if WEBAPP_MOCK_MODE:
+    st.sidebar.info("Skipped in offline demo mode; no provider request was made.")
+elif check_openrouter_status():
     st.sidebar.success("Operational", icon="✅")
 else:
     st.sidebar.error("Down", icon="❌")
@@ -1144,59 +1157,99 @@ else:
             except Exception:
                 pass
 
-# -------- OpenRouter model selection (dynamic fetch with fallback) --------
-@st.cache_data(ttl=600, show_spinner=False)
-def fetch_openrouter_models(api_key: str | None) -> list:
-    try:
-        headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
-        resp = requests.get("https://openrouter.ai/api/v1/models", headers=headers, timeout=15)
-        if resp.status_code != 200:
-            return []
-        payload = resp.json()
-        data = payload.get("data") or payload.get("models") or []
-        models = []
-        for m in data:
-            mid = m.get("id") or m.get("name")
-            if not mid:
-                continue
-            # Treat models marked ":free" or with zero pricing as free
-            pricing = (m.get("pricing") or {})
-            is_free = (":free" in mid) or all((not v or str(v).strip() in ("0", "0.0", "0.0000")) for v in pricing.values())
-            # Attempt to capture context length from available fields
-            ctx = m.get("context_length") or m.get("context")
-            if not ctx:
-                top = m.get("top_provider") or {}
-                ctx = top.get("context_length") or top.get("context")
-            models.append({"id": mid, "free": is_free, "context": ctx, "pricing": pricing})
-        return models
-    except Exception:
-        return []
+# -------- OpenRouter model selection (live catalog + bounded preflight) --------
+from openrouter_models import (
+    fetch_free_chat_models,
+    verify_free_chat_models,
+    choose_default_model,
+)
 
-DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL") or "tngtech/deepseek-r1t2-chimera:free"
-api_key_present = os.getenv("OPENROUTER_API_KEY")
-with st.spinner("Fetching available OpenRouter models..."):
-    all_models = fetch_openrouter_models(api_key_present)
-free_models_meta = [m for m in all_models if m.get("free")]
-free_models = [m["id"] for m in free_models_meta]
-if not free_models:
-    # Fallback curated set
-    free_models_meta = [
-        {"id": "tngtech/deepseek-r1t2-chimera:free", "free": True, "context": None},
-        {"id": "x-ai/grok-4-fast:free", "free": True, "context": None},
-        {"id": "deepseek/deepseek-r1:free", "free": True, "context": None},
-        {"id": "deepseek/deepseek-v3:free", "free": True, "context": None},
-        {"id": "qwen/qwen2.5-7b-instruct:free", "free": True, "context": None},
-    ]
-    free_models = [m["id"] for m in free_models_meta]
+
+@st.cache_data(ttl=300, show_spinner=False)
+def fetch_openrouter_models(api_key: str | None) -> list:
+    """Cache the current catalog briefly; server restarts begin with a miss."""
+    return fetch_free_chat_models(api_key)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def verify_openrouter_models(models: list, api_key: str | None) -> list:
+    """Cache only candidates that pass a bounded free completion probe."""
+    return verify_free_chat_models(
+        models,
+        api_key,
+        max_attempts=3,
+        max_verified=3,
+    )
+
 
 st.sidebar.header("Model")
-selected_model = st.sidebar.selectbox(
-    "OpenRouter model (free preferred)",
-    options=free_models,
-    index=(free_models.index(DEFAULT_MODEL) if DEFAULT_MODEL in free_models else 0),
-    help="Select a model to use for drafting."
-)
-os.environ["OPENROUTER_MODEL"] = selected_model
+selected_model = None
+api_key_present = os.getenv("OPENROUTER_API_KEY")
+free_models_meta = []
+
+if WEBAPP_MOCK_MODE:
+    st.sidebar.info("Offline demo mode; no OpenRouter model request was made.")
+else:
+    if st.sidebar.button("Refresh models", key="refresh_openrouter_models"):
+        fetch_openrouter_models.clear()
+        verify_openrouter_models.clear()
+
+    with st.spinner("Checking current free OpenRouter chat models..."):
+        catalog_models = fetch_openrouter_models(api_key_present)
+        preferred_for_probe = (
+            st.session_state.get("selected_openrouter_model")
+            or os.getenv("OPENROUTER_MODEL")
+        )
+        if preferred_for_probe:
+            catalog_models = sorted(
+                catalog_models,
+                key=lambda model: model["id"] != preferred_for_probe,
+            )
+        free_models_meta = verify_openrouter_models(catalog_models, api_key_present)
+
+    free_models = [model["id"] for model in free_models_meta]
+    if free_models:
+        preferred_model = (
+            st.session_state.get("selected_openrouter_model")
+            or os.getenv("OPENROUTER_MODEL")
+        )
+        default_model = choose_default_model(free_models_meta, preferred_model)
+        if st.session_state.get("selected_openrouter_model") not in free_models:
+            st.session_state["selected_openrouter_model"] = default_model
+
+        selected_model = st.sidebar.selectbox(
+            "OpenRouter model (verified free chat)",
+            options=free_models,
+            key="selected_openrouter_model",
+            help="Only zero-cost text models that passed a live completion check are listed.",
+        )
+        st.sidebar.caption("Live completion check passed. All report stages use this model.")
+
+        # The single UI choice controls drafting, evidence extraction,
+        # verification and contradiction detection; no hidden stale stage model.
+        for model_env in (
+            "OPENROUTER_MODEL",
+            "EVIDENCE_EXTRACTOR_MODEL",
+            "VERIFICATION_MODEL",
+            "CONTRADICTION_MODEL",
+        ):
+            os.environ[model_env] = selected_model
+        os.environ["OPENROUTER_FALLBACK_MODELS"] = ",".join(
+            model_id for model_id in free_models if model_id != selected_model
+        )
+    else:
+        st.sidebar.error(
+            "No free text model passed the live availability check. "
+            "Refresh the catalog before running research."
+        )
+        for model_env in (
+            "OPENROUTER_MODEL",
+            "EVIDENCE_EXTRACTOR_MODEL",
+            "VERIFICATION_MODEL",
+            "CONTRADICTION_MODEL",
+            "OPENROUTER_FALLBACK_MODELS",
+        ):
+            os.environ.pop(model_env, None)
 
 # Quick micro-benchmark for latency/throughput
 def _bench_accumulate_chunk(chunk: dict, completion_chars: int, usage_tokens):
@@ -1283,7 +1336,11 @@ def benchmark_model(model_id: str, max_new_tokens: int = 64) -> dict | None:
 # Show model metrics UI
 meta_map = {m["id"]: m for m in free_models_meta}
 ctx_len = meta_map.get(selected_model, {}).get("context")
-clicked_benchmark = st.sidebar.button("Benchmark model", help="Measures time to first token and tokens/sec (short run).")
+clicked_benchmark = st.sidebar.button(
+    "Benchmark model",
+    help="Measures time to first token and tokens/sec (short run).",
+    disabled=not selected_model or WEBAPP_MOCK_MODE,
+)
 bench = benchmark_model(selected_model) if clicked_benchmark else None
 if bench:
     st.sidebar.metric("Latency", f"{bench['latency_s']} s")
@@ -1404,7 +1461,7 @@ with st.container():
         query=query, 
         deep_research=deep_research, 
         target_word_count=target_word_count,
-        model=selected_model
+        model=selected_model or "unknown"
     )
     
     # Color code confidence
@@ -1434,7 +1491,13 @@ with st.container():
                 st.caption(f"• {reason}")
 
 # Research button logic (disabled if keys missing or busy)
-run_disabled = (len(missing_keys) > 0) or st.session_state["__busy__"]
+run_disabled = (
+    (len(missing_keys) > 0)
+    or st.session_state["__busy__"]
+    or (not WEBAPP_MOCK_MODE and not selected_model)
+)
+if not selected_model and not WEBAPP_MOCK_MODE:
+    st.info("Research is disabled until a free text model passes the live availability check.")
 if len(missing_keys) > 0:
     st.info("Add your API keys to enable research.")
 

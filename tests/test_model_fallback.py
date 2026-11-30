@@ -137,6 +137,17 @@ def test_non_rate_limit_error_does_not_advance(chain_env):
     assert primary.calls == 3  # plain retry loop, then give up
 
 
+def test_404_model_unavailable_advances_to_fallback():
+    """Invalid or retired model IDs must not consume all retries on one model."""
+    assert draft_agent._should_advance_model_chain(
+        RuntimeError("Error code: 404 - model unavailable for free")
+    )
+    assert draft_agent._should_advance_model_chain(
+        RuntimeError("400: baidu/ernie-5.0-flash-preview:free is not a valid model ID")
+    )
+    assert not draft_agent._should_advance_model_chain(RuntimeError("connection refused"))
+
+
 def test_empty_response_advances_to_fallback(chain_env):
     primary = EmptyResponseLLM()
     requested = chain_env(lambda: primary)

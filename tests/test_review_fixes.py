@@ -300,3 +300,24 @@ def test_cache_prune_runs_once_and_swallows_errors(monkeypatch):
     monkeypatch.setattr(main_module, "_cache_pruned", False)
     monkeypatch.setattr(main_module.memory, "reduce_size", boom)
     main_module._maybe_prune_cache()  # must not raise
+
+
+def test_research_node_uses_new_retrieval_cache_version(monkeypatch):
+    """Old joblib-cached sugar results must not bypass the relevance fix."""
+    captured = {}
+
+    def fake_fetch(*args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return [{"title": "fresh", "content": "fresh", "url": "https://example.test"}]
+
+    monkeypatch.setattr(main_module, "fetch_research_data", fake_fetch)
+    state = {"query": "Inter agent communication"}
+
+    result = main_module.research_node(state)
+
+    assert result == {
+        "query": "Inter agent communication",
+        "research": [{"title": "fresh", "content": "fresh", "url": "https://example.test"}],
+    }
+    assert captured["kwargs"]["cache_version"] == main_module.RESEARCH_CACHE_VERSION

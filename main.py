@@ -14,6 +14,9 @@ memory = Memory("cache", verbose=0)
 # Cache entries older than this many hours are treated as misses.
 # Set RESEARCH_CACHE_TTL_HOURS=0 to keep entries valid forever (old behavior).
 CACHE_TTL_HOURS = float(os.getenv("RESEARCH_CACHE_TTL_HOURS", "24"))
+# Bump when cached retrieval semantics change, so old query results cannot
+# bypass new relevance filters for the duration of the time-based TTL.
+RESEARCH_CACHE_VERSION = "relevance-gated-v2"
 
 
 def _cache_bucket() -> int:
@@ -66,8 +69,14 @@ if VECTOR_STORE_ENABLED:
 
 # Define the research node to update the state
 @memory.cache
-def fetch_research_data(query: str, deep_research: bool = False, language: str = 'en', cache_bucket: int = 0) -> list:
-    """Fetch research data using the research tool with caching."""
+def fetch_research_data(
+    query: str,
+    deep_research: bool = False,
+    language: str = 'en',
+    cache_bucket: int = 0,
+    cache_version: str = RESEARCH_CACHE_VERSION,
+) -> list:
+    """Fetch research data using the current retrieval-cache schema."""
     _maybe_prune_cache()
     # Map language names to codes
     lang_map = {'english': 'en', 'spanish': 'es', 'german': 'de'}
@@ -86,7 +95,13 @@ def research_node(state):
     query = state["query"]
     deep_research = state.get("deep_research", False)
     language = state.get("language", "english")
-    research_data = fetch_research_data(query, deep_research, language, cache_bucket=_cache_bucket())
+    research_data = fetch_research_data(
+        query,
+        deep_research,
+        language,
+        cache_bucket=_cache_bucket(),
+        cache_version=RESEARCH_CACHE_VERSION,
+    )
     state["research"] = research_data
     return state
 

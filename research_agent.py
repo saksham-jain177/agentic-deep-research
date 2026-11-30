@@ -1,6 +1,8 @@
 import os
 import json
 import logging
+import hashlib
+import math
 from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
 from tavily import TavilyClient
@@ -55,38 +57,110 @@ def _strip_cache_flags(data):
         item.pop('from_cache', None)
     return cached_count
 
+
+# These conservative cutoffs were checked against the bad sugar retrieval in
+# the persisted Chroma collection: unrelated scores were about -11 / distance
+# 2.2, while same-topic sugar sources scored 5.8+ / distance below 0.9.
+CACHE_MIN_RERANK_SCORE = 0.0
+CACHE_MAX_L2_DISTANCE = 1.0
+
+
+def _filter_relevant_cache_results(results):
+    """Keep only source documents with a credible query match.
+
+    Cross-encoder scores are preferred. If reranking is disabled or failed,
+    the vector-store L2 distance is used as a conservative fallback.
+    """
+    accepted = []
+    for result in results or []:
+        if not isinstance(result, dict):
+            continue
+        metadata = result.get("metadata") or {}
+        if metadata.get("type") != "source":
+            continue
+        content = str(result.get("content") or "").strip()
+        url = str(metadata.get("url") or "").strip()
+        if not content or not url or url.startswith("cache://"):
+            continue
+
+        score = result.get("rerank_score")
+        if score is not None:
+            try:
+                score = float(score)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(score) or score < CACHE_MIN_RERANK_SCORE:
+                continue
+        else:
+            raw_distance = result.get("distance")
+            if raw_distance is None:
+                continue
+            try:
+                distance = float(raw_distance)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(distance) or distance > CACHE_MAX_L2_DISTANCE:
+                continue
+        accepted.append(result)
+    return accepted
+
+
 def research_web(query, deep_research=False, language='en'):
-    """Fetch data from the web using Tavily based on a query, with optional vector store integration."""
+    """Fetch fresh web research, using only high-confidence cached sources."""
     try:
-        # Check if we should prefer cache (can be configured)
         PREFER_CACHE = os.getenv("PREFER_CACHE_RESULTS", "false").lower() == "true"
-        
-        # First, check vector store if enabled
+        query_id = hashlib.sha256((query or "").strip().encode("utf-8")).hexdigest()[:12]
+        cache_target = 10 if deep_research else 5
+        logger.info(
+            "Research retrieval started query_id=%s deep_research=%s language=%s",
+            query_id, deep_research, language,
+        )
+
+        # Cache reuse is restricted to real source documents and gated by the
+        # reranker (or a conservative vector-distance fallback). Prior AI
+        # summaries are never valid research sources.
         vector_results = []
         if VECTOR_STORE_ENABLED and vector_store:
             try:
-                # Search vector store for relevant past research
-                vector_results = vector_store.search(
+                candidates = vector_store.search(
                     query=query,
                     language=language,
-                    top_k=10 if deep_research else 5
+                    top_k=cache_target,
+                    source_only=True,
                 )
-                logger.info(f"Found {len(vector_results)} relevant items from vector store")
-                
-                # If we prefer cache and have good results, skip web search
-                if PREFER_CACHE and len(vector_results) >= 5:
-                    logger.info("Using cached results only (PREFER_CACHE_RESULTS=true)")
+                vector_results = _filter_relevant_cache_results(candidates)
+                scores = [
+                    round(float(item["rerank_score"]), 3)
+                    if item.get("rerank_score") is not None
+                    else round(float(item["distance"]), 3)
+                    for item in vector_results
+                ]
+                titles = [item["metadata"].get("title", "")[:100] for item in vector_results]
+                logger.info(
+                    "Vector cache query_id=%s candidates=%d accepted=%d scores=%s titles=%s",
+                    query_id, len(candidates), len(vector_results), scores, titles,
+                )
+
+                # A result count is meaningful only after relevance filtering.
+                if PREFER_CACHE and len(vector_results) >= cache_target:
+                    logger.info(
+                        "Using relevant cached sources only query_id=%s accepted=%d",
+                        query_id, len(vector_results),
+                    )
                     return sanitize_results([
                         {
-                            "title": r['metadata'].get('title', 'Cached Result'),
-                            "content": r['content'],
-                            "url": r['metadata'].get('url', 'cache://local')
+                            "title": r["metadata"].get("title", "Cached Result"),
+                            "content": r["content"],
+                            "url": r["metadata"]["url"],
                         }
                         for r in vector_results
                     ])
             except Exception as e:
-                logger.warning(f"Vector search failed: {e}, continuing with web search")
-        
+                logger.warning(
+                    "Vector search failed query_id=%s: %s; continuing with web search",
+                    query_id, e,
+                )
+
         api_key = os.getenv("TAVILY_API_KEY")
         if not api_key:
             # If we have vector results, return those; otherwise return error
@@ -221,7 +295,10 @@ def research_web(query, deep_research=False, language='en'):
         if os.getenv("DEBUG_DUMP_RESEARCH", "false").lower() == "true":
             with open("research_data.json", "w") as f:
                 json.dump(data, f, indent=2)
-        logger.info(f"Fetched {len(data)} research items ({cached_count} from cache)")
+        logger.info(
+            "Fetched %d research items (%d from cache) query_id=%s",
+            len(data), cached_count, query_id,
+        )
         return data
     except Exception as e:
         raise Exception(f"Research failed: {str(e)}")

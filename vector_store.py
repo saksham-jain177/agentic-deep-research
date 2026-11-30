@@ -255,7 +255,8 @@ class ResearchVectorStore:
                query: str, 
                language: str = 'en',
                top_k: int = 10,
-               filter_expired: bool = True) -> List[Dict[str, Any]]:
+               filter_expired: bool = True,
+               source_only: bool = False) -> List[Dict[str, Any]]:
         """
         Search for relevant documents.
         
@@ -280,10 +281,15 @@ class ResearchVectorStore:
         search_k = top_k * 3 if self.reranker else top_k
         
         try:
-            results = collection.query(
-                query_embeddings=[query_embedding],
-                n_results=min(search_k, 100)
-            )
+            query_kwargs = {
+                "query_embeddings": [query_embedding],
+                "n_results": min(search_k, 100),
+            }
+            if source_only:
+                # Research evidence must come from source documents, not prior
+                # AI-generated summaries that can amplify an earlier bad run.
+                query_kwargs["where"] = {"type": "source"}
+            results = collection.query(**query_kwargs)
         except Exception:
             return []
         

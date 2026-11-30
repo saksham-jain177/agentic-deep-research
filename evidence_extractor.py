@@ -22,6 +22,7 @@ from typing import List, Dict, Any
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from openrouter_models import LAST_KNOWN_GOOD_FREE_MODEL
 
 load_dotenv()
 
@@ -77,7 +78,11 @@ def _get_llm():
     if not api_key:
         return None
     base_url = os.getenv("OPENAI_BASE_URL") or "https://openrouter.ai/api/v1"
-    model = os.getenv("EVIDENCE_EXTRACTOR_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
+    model = (
+        os.getenv("EVIDENCE_EXTRACTOR_MODEL")
+        or os.getenv("OPENROUTER_MODEL")
+        or LAST_KNOWN_GOOD_FREE_MODEL
+    )
 
     desired = {"api_key": api_key, "base_url": base_url, "model": model}
     if llm is None or any(_llm_cfg.get(k) != v for k, v in desired.items()):
