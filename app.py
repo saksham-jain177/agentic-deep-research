@@ -1568,6 +1568,7 @@ if st.session_state.get("__trigger__"):
             st.success("Research completed! Explore your report below. 🎉")
 
         except Exception as e:
+            status_box.update(label="Research failed", state="error", expanded=False)
             st.error(f"Research failed: {str(e)}")
             logging.error(f"Research failed: {str(e)}")
         finally:
