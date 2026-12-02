@@ -89,6 +89,7 @@ class PairVerdict:
     relevant: Optional[bool] = None
     supported: Optional[bool] = None
     evidence_quote: str = ""
+    quote_verified: Optional[bool] = None
     notes: str = ""
 
     @property

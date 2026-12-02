@@ -46,6 +46,25 @@ def _is_excluded_domain(url: str, excluded_domains) -> bool:
     domain = domain.rsplit("@", 1)[-1].split(":", 1)[0]
     return any(domain == ex or domain.endswith("." + ex) for ex in excluded_domains)
 
+def _merge_unique_sources(
+    data: List[Dict[str, Any]],
+    url_set: set,
+    candidates: List[Dict[str, Any]],
+    limit: int | None = None,
+) -> int:
+    """Append unseen-URL candidates into ``data`` up to ``limit``; return count added."""
+    added = 0
+    for item in candidates:
+        if limit is not None and len(data) >= limit:
+            break
+        url = item.get("url") or ""
+        if url not in url_set:
+            data.append(item)
+            url_set.add(url)
+            added += 1
+    return added
+
+
 def _strip_cache_flags(data):
     """Count from_cache entries, then strip the internal flag from each item.
 
@@ -210,10 +229,7 @@ def research_web(query, deep_research=False, language='en'):
             if _is_excluded_domain(u, EXCLUDED_DOMAINS):
                 continue
             initial_data.append({"title": r.get("title",""), "content": r.get("content",""), "url": u})
-        for item in initial_data:
-            if item["url"] not in url_set:
-                data.append(item)
-                url_set.add(item["url"])
+        _merge_unique_sources(data, url_set, initial_data)
 
         # If deep research mode and fewer than 10 results, try additional queries
         if deep_research and len(data) < 10:
@@ -245,12 +261,13 @@ def research_web(query, deep_research=False, language='en'):
                 for additional_data in executor.map(_search_variant, variant_queries):
                     if len(data) >= 15:
                         break
-                    for item in additional_data:
-                        if item["url"] not in url_set:
-                            data.append(item)
-                            url_set.add(item["url"])
-                    # Limit to 20 results to avoid overwhelming the model
-                    data = data[:20]
+                    added = _merge_unique_sources(data, url_set, additional_data, limit=20)
+                    if added == 0:
+                        logger.info(
+                            "No-progress breaker: variant query added 0 new sources query_id=%s",
+                            query_id,
+                        )
+                        break
 
         # Rerank fresh (non-cached) results against the query with the local
         # cross-encoder and keep the top-K most relevant. Cached results are

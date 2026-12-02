@@ -16,6 +16,7 @@ streaming path's per-section verdicts, which is what makes the file reviewable.
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -125,15 +126,44 @@ def _mock_stream(deep: bool, words: int):
     from unittest.mock import patch
 
     class Resp:
-        content = ("Wheat yields drop 6% per degree of warming [1].\n\n"
-                   "Adaptation relies on drought-resistant cultivars [2].")
+        def __init__(self, content: str):
+            self.content = content
 
     class StubLLM:
         def __init__(self, **kwargs):
             pass
 
         def invoke(self, messages):
-            return Resp()
+            prompt = "\n".join(
+                str(getattr(m, "content", m)) for m in (messages or [])
+            ).lower()
+            if "evidence extraction engine" in prompt:
+                return Resp(json.dumps([
+                    {
+                        "claim": "Global wheat yields fall by 6% per degree of warming.",
+                        "source_id": 1,
+                        "quote": "Global wheat yields fall by 6% per degree of warming.",
+                        "confidence": "high",
+                    },
+                    {
+                        "claim": "Farmers adapt via drought-resistant cultivars.",
+                        "source_id": 2,
+                        "quote": "Farmers adapt via drought-resistant cultivars.",
+                        "confidence": "high",
+                    },
+                ]))
+            if "fact-verification" in prompt or "unsupported_claims" in prompt:
+                return Resp(json.dumps({
+                    "verdict": "supported",
+                    "unsupported_claims": [],
+                    "notes": "Mock verification passed.",
+                }))
+            if "contradiction" in prompt or "conflicting" in prompt:
+                return Resp("[]")
+            return Resp(
+                "Wheat yields drop 6% per degree of warming [1].\n\n"
+                "Adaptation relies on drought-resistant cultivars [2]."
+            )
 
     saved = {name: os.environ.get(name)
              for name in ("OPENROUTER_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL")}

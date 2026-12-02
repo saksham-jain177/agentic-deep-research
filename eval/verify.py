@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import Callable, Dict, List, Optional, Sequence
 
 from .citations import ParsedReport, find_reference_text
-from .judge import Judge, content_tokens
+from .judge import Judge, content_tokens, quote_entails_claim
 from .schema import Claim, GoldQuery, PairVerdict
 
 LinkChecker = Callable[[str], bool]
@@ -89,6 +89,10 @@ def verify_pairs(
                 verdict.supported = judge.support(claim.text, source_text)
                 if verdict.supported:
                     verdict.evidence_quote = judge.evidence_quote(claim.text, source_text)
+                    if verdict.evidence_quote:
+                        verdict.quote_verified = quote_entails_claim(
+                            claim.text, verdict.evidence_quote, source_text
+                        )
 
             verdicts.append(verdict)
 

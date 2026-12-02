@@ -77,6 +77,33 @@ def _numbers(text: str) -> set:
     return {n.replace(",", "").strip() for n in _NUMBER_RE.findall(text or "")}
 
 
+def quote_entails_claim(
+    claim: str,
+    quote: str,
+    source: str,
+    threshold: float = 0.5,
+) -> bool:
+    """Verify that ``quote`` is grounded in ``source`` and entails ``claim``.
+
+    Checks three properties without extra LLM spend:
+    1. Normalized ``quote`` appears verbatim in normalized ``source``.
+    2. All numeric literals in ``claim`` appear in ``quote``.
+    3. Directional content-token coverage of ``claim`` by ``quote`` >= ``threshold``.
+    """
+    norm_quote = re.sub(r"\s+", " ", quote or "").strip().lower()
+    norm_source = re.sub(r"\s+", " ", source or "").strip().lower()
+    if not norm_quote or not norm_source or norm_quote not in norm_source:
+        return False
+    claim_tokens = set(content_tokens(claim))
+    if not claim_tokens:
+        return False
+    quote_tokens = set(content_tokens(quote))
+    if len(claim_tokens & quote_tokens) / len(claim_tokens) < threshold:
+        return False
+    claim_numbers = _numbers(claim)
+    return claim_numbers.issubset(_numbers(quote)) if claim_numbers else True
+
+
 @dataclass
 class HeuristicJudge:
     """Deterministic lexical judge - conservative and offline."""
