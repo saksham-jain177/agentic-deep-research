@@ -1016,6 +1016,12 @@ def _clean_source_text(text: str) -> str:
         return ""
     # Normalize line endings
     t = text.replace("\r\n", "\n").replace("\r", "\n")
+
+    # Strip raw HTML tags and flatten Markdown links so scraped pages
+    # cannot turn entire snippet paragraphs into giant blue links.
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)
+    t = t.replace("$", r"\$")
     
     # Drop common 'X min read' fragments
     t = re.sub(r"\b\d+\s*min\s*read\b", "", t, flags=re.IGNORECASE)
@@ -1036,10 +1042,9 @@ def _clean_source_text(text: str) -> str:
         if len(t) > 100:
             t = t[2:-2].strip()
     
-    # Strip leading headers
-    while t.startswith("#"):
-        t = re.sub(r'^#+\s*', '', t).strip()
-            
+    # Strip leading headers on any line
+    t = re.sub(r"^#+\s*", "", t, flags=re.MULTILINE).strip()
+
     return t
 
 

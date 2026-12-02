@@ -3,6 +3,7 @@ import json
 import logging
 import hashlib
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
 from tavily import TavilyClient
@@ -83,12 +84,42 @@ def _strip_cache_flags(data):
 CACHE_MIN_RERANK_SCORE = 0.0
 CACHE_MAX_L2_DISTANCE = 1.0
 
+_QUERY_STOPWORDS = {
+    "the", "and", "for", "with", "from", "that", "this", "into", "about",
+    "latest", "advancements", "advancement", "recent", "breakthroughs",
+    "breakthrough", "overview", "developments", "development", "trends",
+    "trend", "future", "new", "modern", "current", "guide", "review",
+    "what", "how", "why", "when", "where", "exploring", "unveiling",
+    "technology", "technologies", "research", "study", "studies", "report",
+}
 
-def _filter_relevant_cache_results(results):
+
+def _core_query_terms(query: str) -> set[str]:
+    """Extract distinctive subject terms from a query (excluding generic modifiers)."""
+    tokens = re.findall(r"[a-z0-9]+", (query or "").lower())
+    return {t for t in tokens if len(t) >= 3 and t not in _QUERY_STOPWORDS}
+
+
+def _has_query_topic_overlap(query: str, result: dict) -> bool:
+    """True when a cached result mentions the query's core subject terms."""
+    core_terms = _core_query_terms(query)
+    if not core_terms:
+        return True
+    metadata = result.get("metadata") or {}
+    haystack = f"{metadata.get('title', '')} {result.get('content', '')}".lower()
+    haystack_tokens = set(re.findall(r"[a-z0-9]+", haystack))
+    matches = len(core_terms & haystack_tokens)
+    required = 1 if len(core_terms) <= 2 else (len(core_terms) + 1) // 2
+    return matches >= required
+
+
+def _filter_relevant_cache_results(results, query: str = ""):
     """Keep only source documents with a credible query match.
 
     Cross-encoder scores are preferred. If reranking is disabled or failed,
-    the vector-store L2 distance is used as a conservative fallback.
+    the vector-store L2 distance is used as a conservative fallback. When
+    ``query`` is provided, also require core subject-term overlap so generic
+    phrase matches (e.g. "latest advancements") cannot leak off-topic docs.
     """
     accepted = []
     for result in results or []:
@@ -100,6 +131,8 @@ def _filter_relevant_cache_results(results):
         content = str(result.get("content") or "").strip()
         url = str(metadata.get("url") or "").strip()
         if not content or not url or url.startswith("cache://"):
+            continue
+        if query and not _has_query_topic_overlap(query, result):
             continue
 
         score = result.get("rerank_score")
@@ -147,7 +180,7 @@ def research_web(query, deep_research=False, language='en'):
                     top_k=cache_target,
                     source_only=True,
                 )
-                vector_results = _filter_relevant_cache_results(candidates)
+                vector_results = _filter_relevant_cache_results(candidates, query=query)
                 scores = [
                     round(float(item["rerank_score"]), 3)
                     if item.get("rerank_score") is not None

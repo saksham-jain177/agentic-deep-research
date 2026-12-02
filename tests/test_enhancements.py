@@ -109,3 +109,44 @@ def test_verify_pairs_populates_quote_verified():
     assert len(verdicts) == 1
     assert verdicts[0].supported is True
     assert verdicts[0].quote_verified is True
+
+
+def test_cache_filter_rejects_generic_phrase_match_without_topic_overlap():
+    quantum_doc = {
+        "content": "Advancements in Quantum Algorithms and superconducting qubits.",
+        "metadata": {
+            "type": "source",
+            "title": "Unveiling the Future: Exploring the Latest Quantum Computing Breakthroughs - Blacan",
+            "url": "https://example.test/quantum",
+        },
+        "distance": 0.7,
+        "rerank_score": 2.82,
+    }
+    superintel_doc = {
+        "content": "Safe superintelligence architectures and alignment benchmarks.",
+        "metadata": {
+            "type": "source",
+            "title": "Recent Superintelligence Research",
+            "url": "https://example.test/superintelligence",
+        },
+        "distance": 0.6,
+        "rerank_score": 3.1,
+    }
+
+    accepted = research_agent._filter_relevant_cache_results(
+        [quantum_doc, superintel_doc],
+        query="Latest advancements in Superintelligence",
+    )
+    assert accepted == [superintel_doc]
+
+
+def test_clean_source_text_flattens_links_html_headings_and_dollars():
+    import app
+
+    raw = "## Heading\nRead [this **link**](https://example.com) for <b>$100</b>.\n### Subhead\nNext line."
+    cleaned = app._clean_source_text(raw)
+    assert "https://example.com" not in cleaned
+    assert "<b>" not in cleaned
+    assert "##" not in cleaned
+    assert r"\$100" in cleaned
+    assert "this **link**" in cleaned
