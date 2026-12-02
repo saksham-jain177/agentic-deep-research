@@ -111,17 +111,32 @@ def _tool_deep_research(arguments: dict) -> str:
         # any API call when MAX_RUN_COST_USD is set and the worst-case
         # estimate exceeds it.
         import cost_guard
-        cost_guard.assert_within_cap(query, deep_research=deep, target_word_count=words)
+        try:
+            cost_guard.assert_within_cap(query, deep_research=deep, target_word_count=words)
+        except Exception as exc:
+            import logging
+            logging.error("MCP deep_research blocked by cost/budget gate: %s: %s", type(exc).__name__, exc)
+            raise ToolError(f"Blocked by cost/budget gate ({type(exc).__name__}): {exc}") from exc
         try:
             import research_agent
             results = research_agent.research_web(query, deep_research=deep)
         except Exception as exc:  # noqa: BLE001 - surfaced as a tool error
+            import logging
+            logging.error("MCP deep_research retrieval failed: %s: %s", type(exc).__name__, exc)
             raise ToolError(
                 f"Gathering sources failed ({type(exc).__name__}: {exc}); "
                 "pass mock=true for an offline demo."
             ) from exc
-        report = _collect(draft_agent.stream_draft_answer(
-            results, deep_research=deep, target_word_count=words))
+        try:
+            report = _collect(draft_agent.stream_draft_answer(
+                results, deep_research=deep, target_word_count=words))
+        except Exception as exc:
+            import logging
+            logging.error("MCP deep_research drafting failed (check quota/funds/rate-limit): %s: %s", type(exc).__name__, exc)
+            raise ToolError(
+                f"Drafting failed ({type(exc).__name__}: {exc}); "
+                "check API quota/funds or pass mock=true for an offline demo."
+            ) from exc
 
     if not report["events"]:
         raise ToolError("The pipeline produced no output for this query.")

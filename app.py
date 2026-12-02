@@ -918,6 +918,7 @@ def generate_docx(query, data, summary, deep_research=False):
 
 # Streamlit app setup
 st.title("Deep Research AI Agent")
+_top_model_notice = st.empty()
 if WEBAPP_MOCK_MODE:
     st.warning(
         "OFFLINE DEMO MODE — this run uses a fixed climate/agriculture sample, "
@@ -1502,7 +1503,13 @@ run_disabled = (
     or (not WEBAPP_MOCK_MODE and not selected_model)
 )
 if not selected_model and not WEBAPP_MOCK_MODE:
-    st.info("Research is disabled until a free text model passes the live availability check.")
+    _msg = (
+        "No free OpenRouter text model passed the live availability check "
+        "(rate-limited or unavailable). Add credits, swap keys, or set "
+        "`WEBAPP_MOCK_MODE=true` for an offline demo."
+    )
+    _top_model_notice.warning(_msg)
+    st.info(_msg)
 if len(missing_keys) > 0:
     st.info("Add your API keys to enable research.")
 
