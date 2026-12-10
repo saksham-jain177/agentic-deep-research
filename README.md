@@ -186,6 +186,7 @@ python mcp_server.py
 ENABLE_VECTOR_STORE=true       # Enable ChromaDB caching
 PREFER_CACHE_RESULTS=false     # Prefer cached over fresh results
 LLM_MAX_OUTPUT_TOKENS=4000     # Per-call LLM output token cap (default 4000)
+LLM_MAX_OUTPUT_TOKENS_CEILING=16000  # One larger retry when reasoning models return empty content
 TOKEN_BUDGET_PER_REPORT=12000  # Total prompt-token budget; low-confidence evidence is trimmed to fit
 OPENROUTER_FALLBACK_MODELS=    # Comma-separated fallback model chain for rate limits / empty responses
 ```

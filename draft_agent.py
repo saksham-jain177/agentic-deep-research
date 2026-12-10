@@ -50,15 +50,46 @@ DEFAULT_LLM_TIMEOUT_SECONDS = 60
 DEFAULT_LLM_MAX_RETRIES = 2
 # Cost control: hard cap on completion size for every ChatOpenAI client.
 DEFAULT_LLM_MAX_OUTPUT_TOKENS = 4000
+# Reasoning models count thinking tokens against max_tokens, so a section can
+# come back with empty content at the cap. Retry once with this larger budget
+# before treating the model itself as unusable.
+DEFAULT_LLM_MAX_OUTPUT_TOKENS_CEILING = 16000
 
 
-def _llm_network_kwargs() -> dict:
+def _llm_network_kwargs(max_tokens: int | None = None) -> dict:
     """Shared ChatOpenAI kwargs: request timeout + client-side retries."""
     return {
         "timeout": _env_int("LLM_TIMEOUT_SECONDS", DEFAULT_LLM_TIMEOUT_SECONDS),
         "max_retries": _env_int("LLM_MAX_RETRIES", DEFAULT_LLM_MAX_RETRIES),
-        "max_tokens": _env_int("LLM_MAX_OUTPUT_TOKENS", DEFAULT_LLM_MAX_OUTPUT_TOKENS),
+        "max_tokens": max_tokens or _env_int(
+            "LLM_MAX_OUTPUT_TOKENS", DEFAULT_LLM_MAX_OUTPUT_TOKENS),
     }
+
+
+def _base_max_output_tokens() -> int:
+    return _env_int("LLM_MAX_OUTPUT_TOKENS", DEFAULT_LLM_MAX_OUTPUT_TOKENS)
+
+
+def _max_output_tokens_ceiling() -> int:
+    ceiling = _env_int(
+        "LLM_MAX_OUTPUT_TOKENS_CEILING", DEFAULT_LLM_MAX_OUTPUT_TOKENS_CEILING)
+    return max(ceiling, _base_max_output_tokens())
+
+
+def _is_empty_response(error: Exception) -> bool:
+    return "empty response" in str(error).lower()
+
+
+def _empty_response_error(response) -> ValueError:
+    """Report finish_reason/token usage so the log explains *why* it was empty."""
+    meta = getattr(response, "response_metadata", None) or {}
+    usage = getattr(response, "usage_metadata", None) or {}
+    return ValueError(
+        "empty response from model "
+        f"(finish_reason={meta.get('finish_reason')}, "
+        f"completion_tokens={usage.get('output_tokens')})"
+    )
+
 
 def _get_llm():
     """Return a configured ChatOpenAI instance or None if keys are missing.
@@ -92,11 +123,12 @@ def _get_fallback_models():
             models.append(model)
     return models
 
-def _llm_for_model(model: str):
+def _llm_for_model(model: str, max_tokens: int | None = None):
     """Build a ChatOpenAI client for a specific model in the fallback chain."""
     api_key = os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY")
     base_url = os.getenv("OPENAI_BASE_URL") or "https://openrouter.ai/api/v1"
-    return ChatOpenAI(api_key=api_key, base_url=base_url, model=model, **_llm_network_kwargs())
+    return ChatOpenAI(api_key=api_key, base_url=base_url, model=model,
+                      **_llm_network_kwargs(max_tokens))
 
 def _should_advance_model_chain(error: Exception) -> bool:
     """True for model-specific availability failures worth a different model.
@@ -733,15 +765,39 @@ def draft_answer(
             # Per-section retry: only the failed section is regenerated,
             # already-completed sections are kept as-is.
             last_error = None
+            current_max_tokens = _base_max_output_tokens()
+            escalated = False
             for _section_attempt in range(retries):
                 try:
                     response = current_llm.invoke(messages)
                     if not clean_think_tags(response.content.strip()):
-                        raise ValueError("empty response from model")
+                        raise _empty_response_error(response)
                     break
                 except Exception as e:
                     last_error = e
-                    if _should_advance_model_chain(e) and current_model_idx < len(model_chain) - 1:
+                    # Empty content usually means reasoning consumed the token
+                    # budget; one larger retry is cheaper than switching models.
+                    if (_is_empty_response(e) and not escalated
+                            and current_max_tokens < _max_output_tokens_ceiling()):
+                        current_max_tokens = min(
+                            current_max_tokens * 2, _max_output_tokens_ceiling())
+                        escalated = True
+                        try:
+                            current_llm = _llm_for_model(
+                                model_chain[current_model_idx],
+                                max_tokens=current_max_tokens)
+                            logging.warning(
+                                f"Empty response for section {section_name} on "
+                                f"{model_chain[current_model_idx]}; retrying with "
+                                f"max_tokens={current_max_tokens} ({e})"
+                            )
+                        except Exception as build_error:
+                            logging.warning(
+                                f"Could not rebuild {model_chain[current_model_idx]} "
+                                f"with a larger token budget "
+                                f"({type(build_error).__name__}: {build_error})"
+                            )
+                    elif _should_advance_model_chain(e) and current_model_idx < len(model_chain) - 1:
                         next_model = model_chain[current_model_idx + 1]
                         logging.warning(
                             f"Model {model_chain[current_model_idx]} failed for section "
@@ -750,6 +806,8 @@ def draft_answer(
                         )
                         current_llm = _llm_for_model(next_model)
                         current_model_idx += 1
+                        current_max_tokens = _base_max_output_tokens()
+                        escalated = False
                     elif _section_attempt < retries - 1:
                         time.sleep(delay)
             else:
@@ -941,6 +999,10 @@ def stream_draft_answer(
 
     import verification_node
 
+    current_model = os.getenv("OPENROUTER_MODEL") or LAST_KNOWN_GOOD_FREE_MODEL
+    current_max_tokens = _base_max_output_tokens()
+    escalated = False
+
     for idx, (section_name, prompt_template) in enumerate(sections):
         messages = [
             {"role": "system", "content": system_message},
@@ -956,12 +1018,30 @@ def stream_draft_answer(
             try:
                 response = llm_instance.invoke(messages)
                 if not clean_think_tags(response.content.strip()):
-                    raise ValueError("empty response from model")
+                    raise _empty_response_error(response)
                 response_text_local = response.content.strip()
                 break
             except Exception as e:
                 last_error = e
-                if _attempt < retries - 1:
+                if (_is_empty_response(e) and not escalated
+                        and current_max_tokens < _max_output_tokens_ceiling()):
+                    current_max_tokens = min(
+                        current_max_tokens * 2, _max_output_tokens_ceiling())
+                    escalated = True
+                    try:
+                        llm_instance = _llm_for_model(
+                            current_model, max_tokens=current_max_tokens)
+                        logging.warning(
+                            f"Streaming: empty response for section {section_name} "
+                            f"on {current_model}; retrying with "
+                            f"max_tokens={current_max_tokens} ({e})"
+                        )
+                    except Exception as build_error:
+                        logging.warning(
+                            f"Could not rebuild {current_model} with a larger "
+                            f"token budget ({type(build_error).__name__}: {build_error})"
+                        )
+                elif _attempt < retries - 1:
                     time.sleep(delay)
 
         if response_text_local is None:

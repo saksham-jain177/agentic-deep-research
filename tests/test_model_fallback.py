@@ -59,20 +59,30 @@ class EmptyResponseLLM:
         return Resp()
 
 
+class RequestLog(list):
+    """List of requested model ids plus the token budget each was built with."""
+
+    budgets = None
+
+
 @pytest.fixture
 def chain_env(monkeypatch):
     """Configure primary + fallback models and patch client construction."""
     monkeypatch.setenv("OPENROUTER_MODEL", "primary-model")
     monkeypatch.setenv("OPENROUTER_FALLBACK_MODELS", "fb-a, fb-b")  # spaces on purpose
+    monkeypatch.delenv("LLM_MAX_OUTPUT_TOKENS", raising=False)
+    monkeypatch.delenv("LLM_MAX_OUTPUT_TOKENS_CEILING", raising=False)
 
-    requested_models = []
+    requested_models = RequestLog()
+    requested_models.budgets = []
     built = []
 
     def _install(primary_llm_factory, fallback_llm_factory=None):
         fallback_llm_factory = fallback_llm_factory or (lambda m: GoodLLM(m))
 
-        def fake_llm_for_model(model):
+        def fake_llm_for_model(model, max_tokens=None):
             requested_models.append(model)
+            requested_models.budgets.append((model, max_tokens))
             llm = fallback_llm_factory(model)
             built.append(llm)
             return llm
@@ -148,14 +158,42 @@ def test_404_model_unavailable_advances_to_fallback():
     assert not draft_agent._should_advance_model_chain(RuntimeError("connection refused"))
 
 
-def test_empty_response_advances_to_fallback(chain_env):
+def test_empty_response_escalates_tokens_before_switching(chain_env):
+    """Reasoning models can exhaust max_tokens: retry same model, larger budget."""
     primary = EmptyResponseLLM()
     requested = chain_env(lambda: primary)
     result = _draft()
 
-    assert requested == ["fb-a"]
+    assert requested == ["primary-model"]  # rebuilt, not switched
+    assert requested.budgets == [("primary-model", 8000)]  # 4000 doubled once
+    assert primary.calls == 1
+    assert result["metadata"]["model"] == "primary-model"
+
+
+def test_empty_response_after_escalation_advances_to_fallback(chain_env):
+    primary = EmptyResponseLLM()
+
+    def factory(model):
+        return EmptyResponseLLM() if model == "primary-model" else GoodLLM(model)
+
+    requested = chain_env(lambda: primary, factory)
+    result = _draft()
+
+    assert requested == ["primary-model", "fb-a"]
     assert primary.calls == 1
     assert result["metadata"]["model"] == "fb-a"
+
+
+def test_empty_response_error_reports_finish_reason_and_tokens():
+    class Resp:
+        content = ""
+        response_metadata = {"finish_reason": "length"}
+        usage_metadata = {"output_tokens": 4000}
+
+    error = draft_agent._empty_response_error(Resp())
+    assert "empty response" in str(error)
+    assert "length" in str(error)
+    assert "4000" in str(error)
 
 
 def test_chain_exhaustion_gives_up_after_all_models(chain_env):
