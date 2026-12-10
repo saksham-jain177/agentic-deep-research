@@ -779,8 +779,7 @@ def draft_answer(
                     # budget; one larger retry is cheaper than switching models.
                     if (_is_empty_response(e) and not escalated
                             and current_max_tokens < _max_output_tokens_ceiling()):
-                        current_max_tokens = min(
-                            current_max_tokens * 2, _max_output_tokens_ceiling())
+                        current_max_tokens = _max_output_tokens_ceiling()
                         escalated = True
                         try:
                             current_llm = _llm_for_model(
@@ -1025,8 +1024,7 @@ def stream_draft_answer(
                 last_error = e
                 if (_is_empty_response(e) and not escalated
                         and current_max_tokens < _max_output_tokens_ceiling()):
-                    current_max_tokens = min(
-                        current_max_tokens * 2, _max_output_tokens_ceiling())
+                    current_max_tokens = _max_output_tokens_ceiling()
                     escalated = True
                     try:
                         llm_instance = _llm_for_model(

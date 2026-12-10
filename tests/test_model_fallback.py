@@ -165,7 +165,7 @@ def test_empty_response_escalates_tokens_before_switching(chain_env):
     result = _draft()
 
     assert requested == ["primary-model"]  # rebuilt, not switched
-    assert requested.budgets == [("primary-model", 8000)]  # 4000 doubled once
+    assert requested.budgets == [("primary-model", 16000)]  # jump straight to ceiling
     assert primary.calls == 1
     assert result["metadata"]["model"] == "primary-model"
 
