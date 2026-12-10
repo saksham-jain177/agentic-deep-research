@@ -46,7 +46,7 @@ def _env_int(name: str, default: int) -> int:
 
 # Reliability: every LLM HTTP call gets an explicit socket timeout and client-
 # side retry budget instead of hanging indefinitely (env-configurable).
-DEFAULT_LLM_TIMEOUT_SECONDS = 60
+DEFAULT_LLM_TIMEOUT_SECONDS = 180
 DEFAULT_LLM_MAX_RETRIES = 2
 # Cost control: hard cap on completion size for every ChatOpenAI client.
 DEFAULT_LLM_MAX_OUTPUT_TOKENS = 4000

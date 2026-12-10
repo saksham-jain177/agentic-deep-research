@@ -61,7 +61,7 @@ def _env_int(name: str, default: int) -> int:
 
 # Reliability: explicit socket timeout + client-side retries (same env vars
 # and defaults as draft_agent so behavior is uniform across LLM clients).
-DEFAULT_LLM_TIMEOUT_SECONDS = 60
+DEFAULT_LLM_TIMEOUT_SECONDS = 180
 DEFAULT_LLM_MAX_RETRIES = 2
 # Cost control: hard cap on completion size (same env var as draft_agent).
 DEFAULT_LLM_MAX_OUTPUT_TOKENS = 4000

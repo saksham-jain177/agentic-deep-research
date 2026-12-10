@@ -34,7 +34,7 @@ class TestDraftAgentTimeouts:
         draft_agent._get_llm()
 
         kwargs = RecordingChatOpenAI.last_kwargs
-        assert kwargs["timeout"] == 60
+        assert kwargs["timeout"] == 180
         assert kwargs["max_retries"] == 2
 
     def test_timeout_config_env_overrides(self, monkeypatch, api_keys):
@@ -56,7 +56,7 @@ class TestDraftAgentTimeouts:
         draft_agent._get_llm()
 
         kwargs = RecordingChatOpenAI.last_kwargs
-        assert kwargs["timeout"] == 60
+        assert kwargs["timeout"] == 180
         assert kwargs["max_retries"] == 2
 
     def test_llm_for_model_passes_model_and_timeout(self, monkeypatch, api_keys):
@@ -65,7 +65,7 @@ class TestDraftAgentTimeouts:
 
         kwargs = RecordingChatOpenAI.last_kwargs
         assert kwargs["model"] == "fb-a"
-        assert kwargs["timeout"] == 60
+        assert kwargs["timeout"] == 180
         assert kwargs["max_retries"] == 2
 
 
@@ -76,7 +76,7 @@ class TestEvidenceExtractorTimeouts:
         evidence_extractor._get_llm()
 
         kwargs = RecordingChatOpenAI.last_kwargs
-        assert kwargs["timeout"] == 60
+        assert kwargs["timeout"] == 180
         assert kwargs["max_retries"] == 2
 
     def test_timeout_config_env_overrides(self, monkeypatch, api_keys):
