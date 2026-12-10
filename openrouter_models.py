@@ -13,9 +13,12 @@ MODELS_URL = "https://openrouter.ai/api/v1/models"
 CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODEL_PROBE_MAX_TOKENS = 32
 MODEL_PROBE_MAX_ATTEMPTS = 3
+# OpenRouter's own free router. It answers a full drafting prompt without
+# burning the output budget on reasoning, unlike most single free models.
+PREFERRED_FREE_CHAT_MODEL = "openrouter/free"
 # CLI-only fallback. The Streamlit app does not trust this static value: it
 # refreshes the OpenRouter catalog and verifies a free candidate at startup.
-LAST_KNOWN_GOOD_FREE_MODEL = "baidu/ernie-5.5-flash-preview:free"
+LAST_KNOWN_GOOD_FREE_MODEL = PREFERRED_FREE_CHAT_MODEL
 
 
 def _is_zero_price(value: Any) -> bool:
@@ -170,8 +173,10 @@ def verify_free_chat_models(
 
 
 def choose_default_model(models: list[dict], preferred: str | None = None) -> str | None:
-    """Prefer the user's valid verified choice; otherwise use the first pass."""
+    """Prefer the user's verified choice, then OpenRouter's free router."""
     model_ids = [model.get("id") for model in models or [] if model.get("id")]
     if preferred in model_ids:
         return preferred
+    if PREFERRED_FREE_CHAT_MODEL in model_ids:
+        return PREFERRED_FREE_CHAT_MODEL
     return model_ids[0] if model_ids else None

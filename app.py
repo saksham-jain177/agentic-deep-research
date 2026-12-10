@@ -1165,6 +1165,7 @@ else:
 
 # -------- OpenRouter model selection (live catalog + bounded preflight) --------
 from openrouter_models import (
+    PREFERRED_FREE_CHAT_MODEL,
     fetch_free_chat_models,
     verify_free_chat_models,
     choose_default_model,
@@ -1206,11 +1207,16 @@ else:
             st.session_state.get("selected_openrouter_model")
             or os.getenv("OPENROUTER_MODEL")
         )
-        if preferred_for_probe:
-            catalog_models = sorted(
-                catalog_models,
-                key=lambda model: model["id"] != preferred_for_probe,
-            )
+        # Probe the user's choice first, then OpenRouter's free router: the
+        # bounded preflight only checks the first few catalog rows, and most
+        # single free models burn their output budget on reasoning.
+        catalog_models = sorted(
+            catalog_models,
+            key=lambda model: (
+                model["id"] != preferred_for_probe,
+                model["id"] != PREFERRED_FREE_CHAT_MODEL,
+            ),
+        )
         free_models_meta = verify_openrouter_models(catalog_models, api_key_present)
 
     free_models = [model["id"] for model in free_models_meta]

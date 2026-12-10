@@ -134,6 +134,15 @@ def test_default_model_prefers_verified_request_or_first_verified():
     assert models.choose_default_model([], "removed-model") is None
 
 
+def test_default_model_prefers_openrouter_free_router():
+    router = models.PREFERRED_FREE_CHAT_MODEL
+    verified = [{"id": "heavy-reasoner"}, {"id": router}]
+    assert models.choose_default_model(verified) == router
+    # An explicit saved choice still wins.
+    assert models.choose_default_model(verified, "heavy-reasoner") == "heavy-reasoner"
+    assert models.LAST_KNOWN_GOOD_FREE_MODEL == router
+
+
 def test_all_llm_stages_follow_the_validated_primary_model(monkeypatch):
     import draft_agent
     import evidence_extractor
