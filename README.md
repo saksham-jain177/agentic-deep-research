@@ -4,7 +4,7 @@ Generate comprehensive research reports on any topic using AI-powered web search
 
 [![Tests](https://github.com/saksham-jain177/agentic-deep-research/actions/workflows/test.yml/badge.svg)](https://github.com/saksham-jain177/agentic-deep-research/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.0+-FF4B4B.svg)](https://streamlit.io)
 
 ## Why this and not GPT-Researcher or ChatGPT Deep Research?
@@ -32,8 +32,8 @@ This tool automates the research workflow:
 5. **Export** — Download as PDF, Word, Markdown, or BibTeX
 
 **Live demo:** the hosted app at [deep-research-ai-agent.streamlit.app](https://deep-research-ai-agent.streamlit.app/)
-is currently behind a Streamlit Community Cloud sign-in wall, so it is not usable as a demo for
-visitors. Two ways that do work, both free:
+is public — no Streamlit sign-in required for visitors (app dashboard: "This app is public and
+searchable"). Two CLI paths that need no browser, both free:
 
 ```bash
 python stream_cli.py "impact of sugar on metabolic health" --deep --out report.md   # real run, your keys
@@ -143,7 +143,7 @@ flowchart LR
 - **Evidence table**: Sources are distilled into a structured evidence table that grounds section prompts and inline `[n]` citations (unsupported citations are dropped)
 - **Parallel sub-queries**: Deep-research variant queries run concurrently via ThreadPoolExecutor
 - **Section-level draft retry**: A validation failure regenerates only the failed section, not the whole report
-- **Model fallback chain**: On rate limits or empty responses, drafting moves down `OPENROUTER_FALLBACK_MODELS` and stays there once a fallback works
+- **Model fallback chain**: On an empty response, drafting retries the same model once with a larger output cap (`LLM_MAX_OUTPUT_TOKENS_CEILING`) — free reasoning models can spend the whole base budget on reasoning tokens and return no content — then moves down `OPENROUTER_FALLBACK_MODELS` and stays there once a fallback works. The web app prefers `openrouter/free` when it passes the startup completion probe
 - **Domain filtering**: Excludes Reddit, Twitter, TikTok by default
 
 ## Quick Start
@@ -232,11 +232,13 @@ Protocol discipline is pinned by tests: tool execution runs with stdout redirect
 | Metric             | Shallow Mode  | Deep Mode     |
 | ------------------ | ------------- | ------------- |
 | Sources fetched    | 5             | 20–30         |
-| Avg. response time | ~15s          | ~45s          |
+| Avg. response time | ~5–7 min (hosted free tier) | not measured on free tier |
 | Cache hit speedup  | 20–40% faster | 30–60% faster |
 | Token usage        | ~2K–5K        | ~8K–15K       |
 
-_Measured on typical queries with ChromaDB caching enabled._
+_Shallow timing observed on the hosted Community Cloud app with the default `openrouter/free`
+model (full four-phase run, 2,293-word report). Paid models answer faster. Source counts and
+cache speedups measured on typical queries with ChromaDB caching enabled._
 
 ## Non-Goals
 
@@ -250,13 +252,13 @@ This tool is **not**:
 ## Limitations
 
 - **Rate limits**: Tavily free tier has daily limits
-- **Model availability**: OpenRouter free models may be rate-limited (a fallback model chain mitigates this)
+- **Model availability**: OpenRouter free models may be rate-limited, and free reasoning models can consume the output budget on reasoning tokens and return empty content — the pipeline retries once at a higher cap before falling back (mitigated by the fallback chain, not eliminated)
 - **Citation accuracy**: Auto-generated citations should be manually verified; inline `[n]` references are checked against the evidence table, but underlying source quality is not judged
 - **Language support**: Best results in English; ES/DE are functional but less tested
 
 ## Testing
 
-The test suite (346 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
+The test suite (438 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
 
 The injection defence is tested end to end rather than at the regex level:
 `tests/test_poisoned_page.py` feeds a poisoned page (real prose plus instruction-shaped text) through
@@ -286,7 +288,7 @@ pytest tests/ -v
 ├── citation_formatter.py # APA/MLA/IEEE/BibTeX generation with citation grounding
 ├── eval/                 # Benchmark harness: gold set, three-tier citation scoring, metrics
 ├── scripts/              # CI helpers, incl. the replay-eval PR comment
-└── tests/                # Pytest suite: 346 tests, all offline (LLM/Tavily mocked)
+└── tests/                # Pytest suite: 438 tests, all offline (LLM/Tavily mocked)
 ```
 
 ## Contributing
