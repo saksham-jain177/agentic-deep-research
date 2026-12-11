@@ -255,6 +255,13 @@ def test_pdf_cover_uses_real_author_and_no_placeholder():
     assert "[Your Name]" not in text
 
 
+def test_pdf_cover_uses_query_as_title_not_the_author_name():
+    _, story = _pdf_story(json.dumps({"sections": [], "references": []}))
+    texts = _plain(story)
+    assert "Q" in texts, "the query is the report title"
+    assert "Deep Research AI Agent" not in texts, "author must not be repeated as title"
+
+
 def test_pdf_section_markdown_headings_lists_and_citations_render():
     summary = json.dumps({
         "sections": [{

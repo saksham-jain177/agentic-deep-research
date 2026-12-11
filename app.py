@@ -813,16 +813,18 @@ def _pdf_add_markdown(story, text, styles, width, skip_heading=None):
 
 def _pdf_cover(query, deep_research, styles):
     mode = "Deep Research" if deep_research else "Quick Research"
+    title = " ".join(str(query).split()).strip() or "Research Report"
+    if len(title) > 140:
+        title = title[:137].rstrip() + "..."
     return [
         Spacer(1, 36),
         Paragraph("RESEARCH REPORT", styles["ReportMeta"]),
         Spacer(1, 6),
-        Paragraph("Deep Research AI Agent", styles["ReportTitle"]),
+        Paragraph(_pdf_escape(title), styles["ReportTitle"]),
         HRFlowable(
             width="55%", thickness=0.8, color=colors.HexColor("#8899aa"),
             spaceBefore=6, spaceAfter=14, hAlign="CENTER",
         ),
-        Paragraph(f"<i>{_pdf_escape(query)}</i>", styles["ReportQuery"]),
         Spacer(1, 18),
         Paragraph(
             f"Date: {datetime.date.today().strftime('%B %d, %Y')}",
