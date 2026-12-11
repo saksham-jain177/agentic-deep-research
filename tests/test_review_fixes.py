@@ -146,7 +146,11 @@ def _extract_app_functions(*names):
     tree = ast.parse((PROJECT_ROOT / "app.py").read_text(encoding="utf-8"))
     from reportlab.lib.pagesizes import letter
     from reportlab.lib import colors as rl_colors
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
+    from reportlab.lib.enums import TA_LEFT, TA_CENTER
+    from reportlab.platypus import (
+        SimpleDocTemplate, Paragraph, Spacer, PageBreak, Table, TableStyle,
+        HRFlowable,
+    )
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 
     namespace = {
@@ -157,16 +161,23 @@ def _extract_app_functions(*names):
         "datetime": datetime,
         "letter": letter,
         "colors": rl_colors,
+        "TA_LEFT": TA_LEFT,
+        "TA_CENTER": TA_CENTER,
         "SimpleDocTemplate": SimpleDocTemplate,
         "Paragraph": Paragraph,
         "Spacer": Spacer,
         "PageBreak": PageBreak,
+        "Table": Table,
+        "TableStyle": TableStyle,
+        "HRFlowable": HRFlowable,
         "getSampleStyleSheet": getSampleStyleSheet,
         "ParagraphStyle": ParagraphStyle,
     }
     picked = [
         node for node in tree.body
         if isinstance(node, ast.FunctionDef) and node.name in names
+        or isinstance(node, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id in names for t in node.targets)
     ]
     assert picked, f"none of {names} found in app.py"
     exec(compile(ast.Module(body=picked, type_ignores=[]), "app.py", "exec"), namespace)
@@ -187,7 +198,10 @@ def test_pdf_escape_neutralizes_markup():
 def test_generate_pdf_survives_hostile_web_content():
     """Raw web content with tags/ampersands must not break reportlab."""
     ns = _extract_app_functions(
-        "on_page", "format_reference_for_pdf", "_pdf_escape", "_reference_line", "generate_pdf"
+        "on_page", "format_reference_for_pdf", "_pdf_escape", "_reference_line",
+        "PDF_AUTHOR", "_PDF_LIST_RE", "_pdf_inline", "_pdf_source_excerpt",
+        "_pdf_styles", "_pdf_table", "_pdf_add_markdown", "_pdf_cover",
+        "_build_report_story", "generate_pdf",
     )
     summary = json.dumps({
         "sections": [
@@ -204,6 +218,127 @@ def test_generate_pdf_survives_hostile_web_content():
     data = [{"title": "T <script>", "content": "C & <div>", "url": "https://example.com"}]
     buffer = ns["generate_pdf"]("Q <&>", data, summary, deep_research=False)
     assert buffer.getvalue(), "PDF should build without raising"
+
+
+# ---------------------------------------------------------------------------
+# PDF layout: real report structure instead of a scrape dump
+# ---------------------------------------------------------------------------
+
+PDF_FIXTURE_NAMES = (
+    "on_page", "format_reference_for_pdf", "_pdf_escape", "_reference_line",
+    "PDF_AUTHOR", "_PDF_LIST_RE", "_pdf_inline", "_pdf_source_excerpt",
+    "_pdf_styles", "_pdf_table", "_pdf_add_markdown", "_pdf_cover",
+    "_build_report_story",
+)
+
+
+def _pdf_story(summary, data=None):
+    ns = _extract_app_functions(*PDF_FIXTURE_NAMES)
+    styles = ns["_pdf_styles"]()
+    return ns, ns["_build_report_story"](
+        "Q", data or [], summary, False, styles, 484.0
+    )
+
+
+def _plain(flowables, cls_name="Paragraph"):
+    from reportlab.platypus import Paragraph
+    return [
+        f.getPlainText() for f in flowables
+        if isinstance(f, Paragraph)
+    ]
+
+
+def test_pdf_cover_uses_real_author_and_no_placeholder():
+    _, story = _pdf_story(json.dumps({"sections": [], "references": []}))
+    text = " | ".join(_plain(story))
+    assert "Author: Deep Research AI Agent" in text
+    assert "[Your Name]" not in text
+
+
+def test_pdf_section_markdown_headings_lists_and_citations_render():
+    summary = json.dumps({
+        "sections": [{
+            "title": "Analysis",
+            "content": (
+                "## Introduction and Thesis\n"
+                "Claim one [1][2][5].\n\n"
+                "1. First finding.\n"
+                "2. Second finding.\n"
+                "  - nested detail\n"
+            ),
+        }],
+        "references": [],
+    })
+    _, story = _pdf_story(summary)
+    paragraphs = [f for f in story if f.__class__.__name__ == "Paragraph"]
+    text = " | ".join(_plain(story))
+
+    assert "## " not in text and "####" not in text
+    assert "[1, 2, 5]" in text, "adjacent citation markers should merge"
+    styles = {p.style.name for p in paragraphs}
+    assert "SubHeading" in styles and "ListItem" in styles and "NestedListItem" in styles
+
+
+def test_pdf_duplicate_section_heading_is_skipped():
+    summary = json.dumps({
+        "sections": [{
+            "title": "Verification Summary",
+            "content": "## Verification Summary\n1/2 sections supported.\n- **Key Findings**: supported",
+        }],
+        "references": [],
+    })
+    _, story = _pdf_story(summary)
+    hits = [t for t in _plain(story) if t.strip() == "Verification Summary"]
+    assert len(hits) == 1, "the repeated in-content heading must not duplicate"
+
+
+def test_pdf_source_dump_moves_to_appendix_and_is_cleaned():
+    data = [{
+        "title": "Source item",
+        "content": "# Heading artifact\n#### Sub heading\nRaw scraped body text.",
+        "url": "https://example.com/src",
+    }]
+    _, story = _pdf_story(json.dumps({"sections": [{
+        "title": "Key Findings", "content": "Body prose."
+    }], "references": []}), data)
+    texts = _plain(story)
+    appendix_at = texts.index("Appendix: Source Excerpts")
+    before = " | ".join(texts[:appendix_at])
+    after = " | ".join(texts[appendix_at:])
+    assert "Raw scraped body text" not in before, "sources must not lead the report"
+    assert "Raw scraped body text" in after, "sources stay available for traceability"
+    assert "# Heading artifact" not in after and "####" not in after
+
+
+def test_pdf_pipe_table_becomes_real_table():
+    summary = json.dumps({
+        "sections": [{
+            "title": "Platforms",
+            "content": "| Platform | Qubits |\n| --- | --- |\n| Heron | 133 |\n| Condor | 1121 |",
+        }],
+        "references": [],
+    })
+    _, story = _pdf_story(summary)
+    from reportlab.platypus import Table
+    tables = [f for f in story if isinstance(f, Table)]
+    assert len(tables) == 1
+    assert tables[0]._cellvalues[0][0].getPlainText() == "Platform"
+
+
+def test_pdf_references_keep_authoritative_numbers_once():
+    summary = json.dumps({
+        "sections": [{"title": "Key Findings", "content": "Body [3]."}],
+        "references": ["[3] (2024). Real title. Retrieved from https://example.com/x"],
+    })
+    _, story = _pdf_story(summary)
+    refs = [
+        f for f in story
+        if f.__class__.__name__ == "Paragraph" and f.style.name == "Reference"
+    ]
+    assert len(refs) == 1
+    plain = refs[0].getPlainText()
+    assert plain.startswith("[3]")
+    assert not plain.startswith("1. [3]"), "ordinal must not be printed twice"
 
 
 def test_bench_accumulate_chunk_uses_provider_usage():

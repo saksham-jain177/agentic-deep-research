@@ -4,9 +4,11 @@ from draft_agent import format_citation, STYLE_TEMPLATES  # Add this import
 from cost_estimator import estimate_research_cost  # Cost estimation
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak
+from reportlab.platypus import (
+    SimpleDocTemplate, Paragraph, Spacer, PageBreak, Table, TableStyle, HRFlowable,
+)
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.enums import TA_LEFT, TA_CENTER
 import io
 import json
 import html
@@ -610,173 +612,329 @@ def _reference_line(number: int, ref) -> str:
     text = str(ref)
     return text if re.match(r"^\[\d+\]", text) else f"{number}. {text}"
 
-def generate_pdf(query, data, summary, deep_research=False):
-    """Generate a PDF report with query, data, and summary in a research paper format."""
-    # Parse JSON if needed
+
+PDF_AUTHOR = "Deep Research AI Agent"
+
+
+def _pdf_inline(text) -> str:
+    """Escape reportlab markup, then apply our own inline markdown.
+
+    Web/LLM content carries **bold**, *italics* and adjacent citation
+    markers like [1][2]. Escape first so only tags we add are parsed.
+    """
+    t = _pdf_escape(text)
+    t = re.sub(r"\*{3,4}([^*\n]{1,140}?)\*{3,4}", r"<b>\1</b>", t)
+    t = re.sub(r"\*\*([^*\n]{1,140}?)\*\*", r"<b>\1</b>", t)
+    t = re.sub(r"(?<!\*)\*([^*\n]{1,140}?)\*(?!\*)", r"<i>\1</i>", t)
+
+    def _merge_citations(match):
+        return "[" + ", ".join(re.findall(r"\d+", match.group(0))) + "]"
+
+    return re.sub(r"(?:\[\d+\]){2,}", _merge_citations, t)
+
+
+def _pdf_source_excerpt(text, limit: int = 600) -> str:
+    """One-paragraph source excerpt with scraped markdown artifacts removed."""
+    s = re.sub(r"(?m)^\s*#{1,6}\s*", "", str(text))
+    s = re.sub(r"(?m)^\s*[-*+]\s+", "• ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if len(s) > limit:
+        s = s[:limit].rsplit(" ", 1)[0] + " […]"
+    return s
+
+
+def _pdf_styles():
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(
+        name="ReportTitle", parent=styles["Title"], fontName="Helvetica-Bold",
+        fontSize=20, leading=25, spaceAfter=4, textColor=colors.HexColor("#111111"),
+    ))
+    styles.add(ParagraphStyle(
+        name="ReportMeta", parent=styles["Normal"], fontSize=10.5, leading=15,
+        alignment=TA_CENTER, textColor=colors.HexColor("#333333"),
+    ))
+    styles.add(ParagraphStyle(
+        name="ReportQuery", parent=styles["Normal"], fontSize=12.5, leading=17,
+        alignment=TA_CENTER, spaceBefore=10, spaceAfter=2,
+        textColor=colors.HexColor("#1f3a5f"),
+    ))
+    styles.add(ParagraphStyle(
+        name="SectionHeading", parent=styles["Heading1"], fontName="Helvetica-Bold",
+        fontSize=14, leading=18, spaceBefore=14, spaceAfter=6,
+        textColor=colors.HexColor("#1a1a1a"),
+    ))
+    styles.add(ParagraphStyle(
+        name="SubHeading", parent=styles["Heading2"], fontName="Helvetica-Bold",
+        fontSize=11.5, leading=15, spaceBefore=10, spaceAfter=4,
+    ))
+    styles.add(ParagraphStyle(
+        name="ReportBody", parent=styles["BodyText"], fontSize=10, leading=14,
+        spaceAfter=8,
+    ))
+    styles.add(ParagraphStyle(
+        name="ListItem", parent=styles["BodyText"], fontSize=10, leading=14,
+        leftIndent=18, bulletIndent=4, spaceAfter=3,
+    ))
+    styles.add(ParagraphStyle(
+        name="NestedListItem", parent=styles["BodyText"], fontSize=9.5, leading=13,
+        leftIndent=36, spaceAfter=2, textColor=colors.HexColor("#444444"),
+    ))
+    styles.add(ParagraphStyle(
+        name="Reference", parent=styles["BodyText"], fontSize=9.5, leading=12.5,
+        leftIndent=24, firstLineIndent=-24, spaceAfter=8,
+    ))
+    styles.add(ParagraphStyle(
+        name="TableText", parent=styles["BodyText"], fontSize=8.5, leading=11,
+        spaceAfter=0,
+    ))
+    styles.add(ParagraphStyle(
+        name="SourceTitle", parent=styles["Normal"], fontName="Helvetica-Bold",
+        fontSize=9, leading=12, spaceBefore=6, spaceAfter=2,
+    ))
+    styles.add(ParagraphStyle(
+        name="SourceText", parent=styles["BodyText"], fontSize=8, leading=10.5,
+        spaceAfter=4, textColor=colors.HexColor("#444444"),
+    ))
+    styles.add(ParagraphStyle(
+        name="Monospace", parent=styles["BodyText"], fontName="Courier",
+        fontSize=8, leading=10, spaceAfter=12,
+    ))
+    return styles
+
+
+def _pdf_table(lines, styles, width):
+    """Render a pipe-delimited markdown table as a real reportlab table."""
+    rows = []
+    for line in lines:
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+            continue
+        rows.append(cells)
+    if not rows:
+        return None
+    cols = max(len(r) for r in rows)
+    rendered = []
+    for idx, cells in enumerate(rows):
+        cells = cells + [""] * (cols - len(cells))
+        rendered.append([
+            Paragraph(_pdf_inline(c), styles["TableText"]) for c in cells
+        ])
+    table = Table(rendered, colWidths=[width / cols] * cols, repeatRows=1)
+    table.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#c8c8c8")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f7")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]))
+    return table
+
+
+_PDF_LIST_RE = re.compile(r"^(\s*)(?:(\d+)[.)]|[-*+•])\s+(.*)$")
+
+
+def _pdf_add_markdown(story, text, styles, width, skip_heading=None):
+    """Append markdown-ish report text as headings, lists, tables, paragraphs."""
+    lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    buffer = []
+    heading_seen = False
+
+    def flush():
+        if buffer:
+            joined = " ".join(buffer).strip()
+            if joined:
+                story.append(Paragraph(_pdf_inline(joined), styles["ReportBody"]))
+            buffer.clear()
+
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if not stripped:
+            flush()
+            i += 1
+            continue
+        if re.fullmatch(r"[-*_]{3,}", stripped):
+            flush()
+            i += 1
+            continue
+
+        md_heading = re.match(r"^(#{1,6})\s+(.*)$", stripped)
+        if md_heading:
+            flush()
+            title = md_heading.group(2).strip()
+            duplicate = (
+                skip_heading and not heading_seen
+                and title.lower() == str(skip_heading).lower()
+            )
+            heading_seen = True
+            if title and not duplicate:
+                story.append(Paragraph(_pdf_inline(title), styles["SubHeading"]))
+            i += 1
+            continue
+
+        if stripped.startswith("|") and i + 1 < len(lines) and re.match(
+            r"^\|?\s*:?-{2,}", lines[i + 1].strip()
+        ):
+            flush()
+            block = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                block.append(lines[i])
+                i += 1
+            table = _pdf_table(block, styles, width)
+            if table is not None:
+                story.append(table)
+                story.append(Spacer(1, 8))
+            continue
+
+        list_match = _PDF_LIST_RE.match(lines[i])
+        if list_match:
+            flush()
+            indent, number, content = list_match.groups()
+            nested = len(indent.expandtabs(4)) >= 2
+            style = styles["NestedListItem"] if nested else styles["ListItem"]
+            marker = f"{number}." if number else "•"
+            if content.strip():
+                story.append(Paragraph(f"{marker} {_pdf_inline(content)}", style))
+            i += 1
+            continue
+
+        buffer.append(stripped)
+        i += 1
+
+    flush()
+
+
+def _pdf_cover(query, deep_research, styles):
+    mode = "Deep Research" if deep_research else "Quick Research"
+    return [
+        Spacer(1, 36),
+        Paragraph("RESEARCH REPORT", styles["ReportMeta"]),
+        Spacer(1, 6),
+        Paragraph("Deep Research AI Agent", styles["ReportTitle"]),
+        HRFlowable(
+            width="55%", thickness=0.8, color=colors.HexColor("#8899aa"),
+            spaceBefore=6, spaceAfter=14, hAlign="CENTER",
+        ),
+        Paragraph(f"<i>{_pdf_escape(query)}</i>", styles["ReportQuery"]),
+        Spacer(1, 18),
+        Paragraph(
+            f"Date: {datetime.date.today().strftime('%B %d, %Y')}",
+            styles["ReportMeta"],
+        ),
+        Paragraph(f"Author: {PDF_AUTHOR}", styles["ReportMeta"]),
+        Paragraph(f"Mode: {mode}", styles["ReportMeta"]),
+        PageBreak(),
+    ]
+
+
+def _build_report_story(query, data, summary, deep_research, styles, width):
+    """Assemble the report flowables: cover, sections, references, appendix."""
     parsed = None
     if isinstance(summary, str) and summary.strip().startswith('{'):
         try:
             parsed = json.loads(summary)
         except json.JSONDecodeError:
             pass
-    
+
+    story = _pdf_cover(query, deep_research, styles)
+
+    references = []
+    if parsed:
+        for section in parsed.get("sections", []):
+            title = str(section.get("title") or "Section").strip()
+            content = str(section.get("content") or "")
+            if not content.strip():
+                continue
+            story.append(Paragraph(_pdf_inline(title), styles["SectionHeading"]))
+            _pdf_add_markdown(story, content, styles, width, skip_heading=title)
+        references = parsed.get("references") or []
+    else:
+        # Plain-text fallback: **Heading** blocks become section headings and
+        # a "References" heading switches the parser to bibliography mode.
+        text = summary if isinstance(summary, str) else ""
+        current_heading = None
+        for block in text.split("\n\n"):
+            stripped = block.strip()
+            if not stripped:
+                continue
+            if stripped.startswith("**") and stripped.endswith("**"):
+                current_heading = stripped.strip("**").rstrip(":").strip()
+                if current_heading.lower() == "references":
+                    continue
+                story.append(Paragraph(
+                    _pdf_inline(current_heading), styles["SectionHeading"]
+                ))
+            elif current_heading and current_heading.lower() == "references":
+                references.extend(
+                    line.strip() for line in stripped.split("\n") if line.strip()
+                )
+            elif current_heading:
+                _pdf_add_markdown(
+                    story, stripped, styles, width, skip_heading=current_heading
+                )
+
+    if references:
+        story.append(PageBreak())
+        story.append(Paragraph("References", styles["SectionHeading"]))
+        for i, ref in enumerate(references, 1):
+            formatted_ref = format_reference_for_pdf(str(ref))
+            if formatted_ref:
+                story.append(Paragraph(
+                    _pdf_escape(_reference_line(i, formatted_ref)),
+                    styles["Reference"],
+                ))
+
+    # Source excerpts belong in an appendix; they are evidence, not prose.
+    if data:
+        story.append(PageBreak())
+        story.append(Paragraph("Appendix: Source Excerpts", styles["SectionHeading"]))
+        story.append(Paragraph(
+            "Raw extracts from the sources consulted, kept for traceability.",
+            styles["SourceText"],
+        ))
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            story.append(Paragraph(
+                _pdf_inline(str(item.get("title") or "Source")),
+                styles["SourceTitle"],
+            ))
+            excerpt = _pdf_source_excerpt(item.get("content", ""))
+            if excerpt:
+                story.append(Paragraph(_pdf_escape(excerpt), styles["SourceText"]))
+            url = str(item.get("url") or "").strip()
+            if url:
+                story.append(Paragraph(_pdf_escape(url), styles["SourceText"]))
+
+    return story
+
+
+def generate_pdf(query, data, summary, deep_research=False):
+    """Generate a formatted PDF research report.
+
+    Layout: cover block, one heading per report section, markdown headings /
+    lists / tables inside sections rendered as real structure, hanging-indent
+    references. Raw source excerpts go to an appendix instead of leading the
+    report, so the document reads like a report rather than a scrape dump.
+    """
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
         pagesize=letter,
-        topMargin=72,
-        bottomMargin=72,
-        leftMargin=72,
-        rightMargin=72
+        topMargin=64,
+        bottomMargin=64,
+        leftMargin=64,
+        rightMargin=64,
     )
-    styles = getSampleStyleSheet()
-
-    # Customize styles for a research paper look
-    styles['Title'].fontSize = 16
-    styles['Title'].spaceAfter = 12
-    styles['Heading2'].fontSize = 14
-    styles['Heading2'].spaceAfter = 6
-    styles['Heading3'].fontSize = 12
-    styles['Heading3'].spaceAfter = 6
-    styles['BodyText'].fontSize = 10
-    styles['BodyText'].leading = 14
-    styles['BodyText'].spaceAfter = 12
-
-    # Add a custom style for references
-    styles.add(ParagraphStyle(
-        name='Reference',
-        parent=styles['BodyText'],
-        fontSize=10,
-        leftIndent=36,
-        firstLineIndent=-36,
-        spaceAfter=12
-    ))
-    
-    # Add a custom style for tables/monospace
-    styles.add(ParagraphStyle(
-        name='Monospace',
-        parent=styles['BodyText'],
-        fontName='Courier',
-        fontSize=8,
-        leading=10,
-        spaceAfter=12
-    ))
-
-    story = []
-
-    # Cover Page
-    story.append(Paragraph("Deep Research AI Agent Report", styles['Title']))
-    story.append(Spacer(1, 24))
-    story.append(Paragraph(f"Query: {_pdf_escape(query)}", styles['Normal']))
-    story.append(Paragraph(f"Date: {datetime.date.today().strftime('%B %d, %Y')}", styles['Normal']))
-    story.append(Paragraph(f"Author: [Your Name]", styles['Normal']))
-    story.append(Spacer(1, 48))
-
-    # Metadata
-    mode = "Deep Research" if deep_research else "Quick Research"
-    story.append(Paragraph(f"Mode: {mode}", styles['Normal']))
-    story.append(Spacer(1, 12))
-
-    # Research Summary Section
-    story.append(Paragraph("Research Summary", styles['Heading2']))
-    story.append(Spacer(1, 12))
-
-    # Add research data summary
-    for item in data:
-        story.append(Paragraph(f"• {_pdf_escape(item['title'])}", styles['Heading3']))
-        story.append(Paragraph(_pdf_escape(item['content']), styles['BodyText']))
-        story.append(Spacer(1, 12))
-
-    # Process content based on format
-    if parsed:
-        # Handle JSON format
-        for section in parsed.get("sections", []):
-            title = _pdf_escape(section.get("title", "Section"))
-            content = _pdf_escape(section.get("content", ""))
-            
-            # Add section title
-            story.append(Paragraph(title, styles['Heading2']))
-            story.append(Spacer(1, 12))
-            
-            # Convert **bold** to <b> AFTER escaping so the only markup
-            # reportlab sees is what we add ourselves.
-            # Handle both ** and **** for bold (limit to reasonable length to avoid entire paragraphs)
-            content = re.sub(r'\*{4}([^*]{1,100}?)\*{4}', r'<b>\1</b>', content)  # Convert **** to bold
-            content = re.sub(r'\*\*([^*]{1,100}?)\*\*', r'<b>\1</b>', content)  # Convert ** to bold
-            
-            # Split into paragraphs
-            paragraphs = content.split('\n\n')
-            for para in paragraphs:
-                if para.strip():
-                    # Clean up any markdown artifacts
-                    para = para.replace('\\n', ' ')
-                    
-                    lines = para.split('\n')
-                    numbered_lines = [l for l in lines if re.match(r'^\d+\.\s', l.strip())]
-                    
-                    if "|" in para or "-|-" in para:
-                        # Probably a table, use monospace
-                        story.append(Paragraph(para.strip().replace("\n", "<br/>"), styles['Monospace']))
-                        story.append(Spacer(1, 12))
-                    elif len(numbered_lines) >= 2:  # It's a real list
-                        # Split and add numbered items separately
-                        for line in lines:
-                            if line.strip():
-                                story.append(Paragraph(line.strip(), styles['BodyText']))
-                                if re.match(r'^\d+\.\s', line.strip()):
-                                    story.append(Spacer(1, 12))  # Extra space after numbered items
-                    else:
-                        # Not a list, just a paragraph that might contain numbers
-                        story.append(Paragraph(para.strip(), styles['BodyText']))
-                        story.append(Spacer(1, 12))
-        
-        # Add references if present
-        refs = parsed.get("references", [])
-        if refs:
-            story.append(PageBreak())
-            story.append(Paragraph("References", styles['Heading2']))
-            story.append(Spacer(1, 12))
-            for i, ref in enumerate(refs, 1):
-                ref_para = Paragraph(_pdf_escape(_reference_line(i, ref)), styles['Reference'])
-                story.append(ref_para)
-    else:
-        # Fallback to old text processing
-        sections = summary.split("\n\n") if isinstance(summary, str) else []
-        references = []
-        current_heading = None
-        
-        for section in sections:
-            if section.startswith("**") and section.endswith("**"):
-                current_heading = section.strip("**").rstrip(":")
-                if current_heading == "References":
-                    continue
-                story.append(Paragraph(_pdf_escape(current_heading), styles['Heading2']))
-                story.append(Spacer(1, 12))
-            else:
-                if current_heading == "References":
-                    refs = section.split("\n")
-                    for ref in refs:
-                        if ref.strip():
-                            references.append(ref.strip())
-                elif current_heading:
-                    if "|" in section or "-|-" in section:
-                        # Table in fallback path
-                        story.append(Paragraph(_pdf_escape(section).strip().replace("\n", "<br/>"), styles['Monospace']))
-                        story.append(Spacer(1, 12))
-                    else:
-                        formatted_text = re.sub(r"\*\*(.*?)\*\*", r"<b>\1</b>", _pdf_escape(section))
-                        story.append(Paragraph(formatted_text, styles['BodyText']))
-                        story.append(Spacer(1, 12))
-
-        if references:
-            story.append(PageBreak())
-            story.append(Paragraph("References", styles['Heading2']))
-            story.append(Spacer(1, 12))
-            for i, ref in enumerate(references, 1):
-                formatted_ref = format_reference_for_pdf(ref)
-                if formatted_ref:
-                    ref_para = Paragraph(_pdf_escape(_reference_line(i, formatted_ref)), styles['Reference'])
-                    story.append(ref_para)
+    doc.title = f"Research report: {query}"[:120]
+    doc.author = PDF_AUTHOR
+    doc.subject = "Deep research report"
+    styles = _pdf_styles()
+    story = _build_report_story(
+        query, data, summary, deep_research, styles, doc.width
+    )
 
     doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
     buffer.seek(0)
