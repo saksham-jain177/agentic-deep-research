@@ -279,6 +279,45 @@ def test_pdf_section_markdown_headings_lists_and_citations_render():
     assert "SubHeading" in styles and "ListItem" in styles and "NestedListItem" in styles
 
 
+def test_pdf_merges_spaced_citation_stacks_and_dedupes():
+    ns = _extract_app_functions("_pdf_escape", "_pdf_inline")
+    inline = ns["_pdf_inline"]
+    assert inline("Growth [1][2] and risk [3] [4].") == "Growth [1, 2] and risk [3, 4]."
+    assert inline("Sources [1], [2] and [5] agree.") == "Sources [1, 2, 5] agree."
+    assert inline("Repeated [2][2] marker.") == "Repeated [2] marker."
+
+
+def test_pdf_reference_keeps_title_and_drops_empty_nd():
+    ns = _extract_app_functions("format_reference_for_pdf")
+    fmt = ns["format_reference_for_pdf"]
+    assert fmt("[1] (n.d.). Solid State Battery Market. Retrieved from https://x") == (
+        "[1] Solid State Battery Market. Retrieved from https://x")
+    dated = "[2] (2024, Smith). Market report. Retrieved from https://x"
+    assert fmt(dated) == dated, "title must not be discarded when a date exists"
+
+
+def test_pdf_renders_spaced_citation_stacks_as_one_group():
+    summary = json.dumps({"sections": [{
+        "title": "Evidence",
+        "content": "Projection [1] [2] and risk [2][5].",
+    }], "references": []})
+    _, story = _pdf_story(summary)
+    text = " | ".join(_plain(story))
+    assert "[1, 2]" in text and "[2, 5]" in text
+    assert "[1] [2]" not in text and "[2][5]" not in text
+
+
+def test_pdf_year_led_sentence_is_body_text_not_a_list_item():
+    summary = json.dumps({"sections": [{
+        "title": "Outlook",
+        "content": "2026. The market is expected to grow.",
+    }], "references": []})
+    _, story = _pdf_story(summary)
+    styles = {p.style.name for p in story if p.__class__.__name__ == "Paragraph"}
+    assert "ListItem" not in styles
+    assert "2026. The market" in " | ".join(_plain(story))
+
+
 def test_pdf_duplicate_section_heading_is_skipped():
     summary = json.dumps({
         "sections": [{

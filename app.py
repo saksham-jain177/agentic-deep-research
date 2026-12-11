@@ -580,16 +580,14 @@ def on_page(canvas, doc):
     canvas.restoreState()
 
 def format_reference_for_pdf(ref_text):
-    """Format a single reference for PDF."""
-    # Extract date and URL using regex
-    date_match = re.search(r'\(([0-9]{4},\s*[^)]+)\)', ref_text)
-    url_match = re.search(r'Retrieved from\s+(https?://\S+)', ref_text)
-    
-    if date_match and url_match:
-        date = date_match.group(1)
-        url = url_match.group(1)
-        return f"({date}). Retrieved from {url}"
-    return ref_text
+    """Normalize one bibliography entry for PDF output.
+
+    Keeps the title and the authoritative [n] marker; drops an empty
+    "(n.d.)" placeholder, which reads as broken metadata. Earlier versions
+    rebuilt the entry from date+URL alone and silently discarded the title.
+    """
+    text = " ".join(str(ref_text).split())
+    return re.sub(r"^(\[\d+\])\s*\(n\.d\.\)\.\s*", r"\1 ", text)
 
 # Function to generate PDF with proper formatting and cover page
 def _pdf_escape(text: str) -> str:
@@ -628,9 +626,14 @@ def _pdf_inline(text) -> str:
     t = re.sub(r"(?<!\*)\*([^*\n]{1,140}?)\*(?!\*)", r"<i>\1</i>", t)
 
     def _merge_citations(match):
-        return "[" + ", ".join(re.findall(r"\d+", match.group(0))) + "]"
+        numbers = []
+        for number in re.findall(r"\d+", match.group(0)):
+            if number not in numbers:
+                numbers.append(number)
+        return "[" + ", ".join(numbers) + "]"
 
-    return re.sub(r"(?:\[\d+\]){2,}", _merge_citations, t)
+    # Models emit stacks as [1][2], [1] [2] or [1], [2]; print one group.
+    return re.sub(r"\[\d+\](?:\s*[,;]?\s*(?:and\s+)?\[\d+\])+", _merge_citations, t)
 
 
 def _pdf_source_excerpt(text, limit: int = 600) -> str:
@@ -732,7 +735,9 @@ def _pdf_table(lines, styles, width):
     return table
 
 
-_PDF_LIST_RE = re.compile(r"^(\s*)(?:(\d+)[.)]|[-*+•])\s+(.*)$")
+# Ordered markers are 1-2 digits so a sentence starting with a year
+# ("2026. ...") is body text, not a list item numbered 2026.
+_PDF_LIST_RE = re.compile(r"^(\s*)(?:(\d{1,2})[.)]|[-*+•])\s+(.*)$")
 
 
 def _pdf_add_markdown(story, text, styles, width, skip_heading=None):
