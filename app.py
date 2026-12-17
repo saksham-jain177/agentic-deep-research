@@ -1349,9 +1349,82 @@ def verify_openrouter_models(models: list, api_key: str | None) -> list:
     return verify_free_chat_models(
         models,
         api_key,
-        max_attempts=3,
-        max_verified=3,
+        # The free pool rotates weekly; a 3-probe budget missed every live
+        # model on 18 Dec 2026 and left the app unusable. Probe more rows.
+        max_attempts=10,
+        max_verified=5,
     )
+
+
+def paid_fallback_models(api_key: str | None, limit: int = 4) -> list:
+    """Cheapest text-chat models the key can actually pay for.
+
+    Only used when the zero-price pool yields nothing, so a live demo keeps
+    working after OpenRouter rotates or throttles its free tier. A single
+    research run costs cents on these models. Disable with
+    ``OPENROUTER_ALLOW_PAID=0``.
+    """
+    if not api_key:
+        return []
+    if os.getenv("OPENROUTER_ALLOW_PAID", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return []
+    try:
+        catalog = requests.get(
+            "https://openrouter.ai/api/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=20,
+        ).json()
+    except Exception:
+        return []
+
+    rows = []
+    for model in catalog.get("data") or []:
+        arch = model.get("architecture") or {}
+        modalities = arch.get("input_modalities") or arch.get("modality") or ""
+        if isinstance(modalities, list) and "text" not in modalities:
+            continue
+        if isinstance(modalities, str) and "text" not in modalities:
+            continue
+        pricing = model.get("pricing") or {}
+        try:
+            p = float(pricing.get("prompt") or 0)
+            c = float(pricing.get("completion") or 0)
+        except (TypeError, ValueError):
+            continue
+        if p <= 0 or c <= 0:
+            continue
+        rows.append((p, c, model))
+    rows.sort(key=lambda r: (r[0], r[1]))
+
+    passed = []
+    for p, c, model in rows[: max(limit * 3, 6)]:
+        model_id = model.get("id") or ""
+        try:
+            response = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json={
+                    "model": model_id,
+                    "messages": [{"role": "user", "content": "Reply exactly OK."}],
+                    "max_tokens": 8,
+                },
+                timeout=20,
+            )
+            if response.status_code != 200:
+                continue
+            payload = response.json()
+            if (payload.get("choices") or [{}])[0].get("message", {}).get("content"):
+                passed.append({
+                    "id": model_id,
+                    "free": False,
+                    "context": model.get("context_length"),
+                    "pricing": model.get("pricing") or {},
+                })
+        except Exception:
+            continue
+        if len(passed) >= limit:
+            break
+    return passed
 
 
 st.sidebar.header("Model")
@@ -1385,6 +1458,12 @@ else:
         free_models_meta = verify_openrouter_models(catalog_models, api_key_present)
 
     free_models = [model["id"] for model in free_models_meta]
+    if not free_models:
+        # The zero-price pool rotates: on 18 Dec 2026 none of the live free
+        # entries answered a probe. Fall back to the cheapest paid text
+        # models the key can cover so the demo still runs (cents per run).
+        free_models_meta = paid_fallback_models(api_key_present)
+        free_models = [model["id"] for model in free_models_meta]
     if free_models:
         preferred_model = (
             st.session_state.get("selected_openrouter_model")
@@ -1394,13 +1473,21 @@ else:
         if st.session_state.get("selected_openrouter_model") not in free_models:
             st.session_state["selected_openrouter_model"] = default_model
 
+        _is_paid = not any(model.get("free", True) for model in free_models_meta)
         selected_model = st.sidebar.selectbox(
-            "OpenRouter model (verified free chat)",
+            "OpenRouter model (verified live)",
             options=free_models,
             key="selected_openrouter_model",
-            help="Only zero-cost text models that passed a live completion check are listed.",
+            help=(
+                "Only models that answered a live completion check are listed. "
+                "Paid entries appear only when the free pool answered nothing."
+            ),
         )
-        st.sidebar.caption("Live completion check passed. All report stages use this model.")
+        st.sidebar.caption(
+            ("Live check passed. Paid model in use; a run costs cents."
+             if _is_paid else
+             "Live completion check passed. All report stages use this model.")
+        )
 
         # The single UI choice controls drafting, evidence extraction,
         # verification and contradiction detection; no hidden stale stage model.
@@ -1675,9 +1762,10 @@ run_disabled = (
 )
 if not selected_model and not WEBAPP_MOCK_MODE:
     _msg = (
-        "No free OpenRouter text model passed the live availability check "
-        "(rate-limited or unavailable). Add credits, swap keys, or set "
-        "`WEBAPP_MOCK_MODE=true` for an offline demo."
+        "No OpenRouter model answered the live availability check, free or "
+        "paid. Check that OPENROUTER_API_KEY is set in this app's Secrets and "
+        "that the key has credit or free-tier quota left; then press Refresh "
+        "models. `WEBAPP_MOCK_MODE=true` serves an offline demo instead."
     )
     _top_model_notice.warning(_msg)
     st.info(_msg)
