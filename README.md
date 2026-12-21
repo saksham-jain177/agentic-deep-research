@@ -45,10 +45,19 @@ The first is the whole product in one command: it searches, drafts section by se
 verdict per section, and writes a Markdown report to `report.md`. The second stubs the model so you
 can see the streaming and verification protocol before spending a credit.
 
+**Keyless browser demo:** the same offline demo runs in the Streamlit UI locally, with no API keys
+set at all (an explicit opt-in; the fixed climate/agriculture sample is labelled as demo content in
+the app):
+
+```bash
+WEBAPP_MOCK_MODE=true streamlit run app.py
+```
+
 **Cost cap (opt-in):** set `MAX_RUN_COST_USD=0.50` (any non-negative number) and every live entry
 point — the web app, the CLI, and the MCP server — refuses to start when the pre-run worst-case
 estimate exceeds the cap, before a single API call is made (CLI exit code 2). Unset, nothing
-changes; `--mock` is never gated. A malformed value fails closed rather than silently uncapping.
+changes; the offline demos (`--mock`, `WEBAPP_MOCK_MODE=true`) spend nothing and are never gated.
+A malformed value fails closed rather than silently uncapping.
 
 *(A recorded 60-second GIF embedded here would convert more visitors than either URL, and cannot
 rot. Tracked in [ROADMAP.md](ROADMAP.md), P1.)*
@@ -170,6 +179,9 @@ python stream_cli.py "your research query" --deep --out report.md
 # Or see it work with no keys and no spend
 python stream_cli.py --mock
 
+# Same offline demo in the browser, still no keys
+WEBAPP_MOCK_MODE=true streamlit run app.py
+
 # Or expose it to an AI agent over MCP (Claude Desktop, Cursor, ...)
 python mcp_server.py
 ```
@@ -259,7 +271,7 @@ This tool is **not**:
 
 ## Testing
 
-The test suite (449 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
+The test suite (454 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
 
 The injection defence is tested end to end rather than at the regex level:
 `tests/test_poisoned_page.py` feeds a poisoned page (real prose plus instruction-shaped text) through
@@ -289,7 +301,7 @@ pytest tests/ -v
 ├── citation_formatter.py # APA/MLA/IEEE/BibTeX generation with citation grounding
 ├── eval/                 # Benchmark harness: gold set, three-tier citation scoring, metrics
 ├── scripts/              # CI helpers, incl. the replay-eval PR comment
-└── tests/                # Pytest suite: 449 tests, all offline (LLM/Tavily mocked)
+└── tests/                # Pytest suite: 454 tests, all offline (LLM/Tavily mocked)
 ```
 
 ## Contributing
