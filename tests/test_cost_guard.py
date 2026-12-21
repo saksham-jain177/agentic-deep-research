@@ -10,10 +10,11 @@ is refused BEFORE any API call. The properties that matter:
 * The boundary is strict: worst == cap is allowed, worst > cap is refused.
 * The estimate the gate enforces is exactly the one the estimator (and thus
   the Streamlit UI) shows - the number a user approved is the number gated.
-* All three entry points gate the live path and only the live path:
-  ``main.run_research`` (web app), ``mcp_server.deep_research`` (agent
-  interface), ``stream_cli.main`` (CLI). ``--mock`` is never gated - it
-  spends nothing, and the offline demo must keep working under any cap.
+* All live entry points gate the live path and only the live path:
+  ``app.py`` (which streams the compiled graph directly, bypassing
+  ``run_research``), ``main.run_research``, ``mcp_server.deep_research``
+  (agent interface), ``stream_cli.main`` (CLI). ``--mock`` is never gated -
+  it spends nothing, and the offline demo must keep working under any cap.
 
 Cap values in these tests are derived from the estimator's own output, not
 hardcoded, so a pricing-table change cannot silently break the boundary
@@ -181,6 +182,18 @@ class TestWebAppGate:
         monkeypatch.setattr(main, "app", object())
         with pytest.raises(cost_guard.CostCapExceeded, match="MAX_RUN_COST_USD"):
             main.run_research(QUERY, deep_research=True)
+
+    def test_streamlit_app_gates_before_streaming(self):
+        """app.py streams graph_app directly, bypassing run_research."""
+        from pathlib import Path
+
+        src = (Path(__file__).resolve().parent.parent / "app.py").read_text(
+            encoding="utf-8"
+        )
+        assert "cost_guard.assert_within_cap" in src
+        assert src.index("cost_guard.assert_within_cap") < src.index(
+            "graph_app.stream"
+        )
 
 
 class TestMcpLiveGate:

@@ -1790,7 +1790,15 @@ if st.session_state.get("__trigger__"):
     else:
         try:
             from main import app as graph_app
-            
+            import cost_guard
+
+            # app.py streams the compiled graph directly, so it does not pass
+            # through main.run_research and must apply the same pre-run gate
+            # itself: refuse before any API call when MAX_RUN_COST_USD is set.
+            cost_guard.assert_within_cap(
+                query, deep_research=deep_research, target_word_count=target_word_count
+            )
+
             # Prepare inputs
             input_dict = {
                 "query": query,
