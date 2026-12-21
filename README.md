@@ -31,9 +31,10 @@ This tool automates the research workflow:
 4. **Synthesize** — LLM drafts structured reports in your chosen style; only failed sections are retried, not the whole report
 5. **Export** — Download as PDF, Word, Markdown, or BibTeX
 
-**Live demo:** the hosted app at [deep-research-ai-agent.streamlit.app](https://deep-research-ai-agent.streamlit.app/)
-is public — no Streamlit sign-in required for visitors (app dashboard: "This app is public and
-searchable"). Two CLI paths that need no browser, both free:
+**Hosted app:** [deep-research-ai-agent.streamlit.app](https://deep-research-ai-agent.streamlit.app/)
+is deployed on Streamlit Community Cloud, which currently puts it behind a Streamlit sign-in:
+anonymous visitors get a login redirect (see `ROADMAP.md`). Two CLI paths that need no browser and
+no sign-in, both free:
 
 ```bash
 python stream_cli.py "impact of sugar on metabolic health" --deep --out report.md   # real run, your keys
@@ -258,7 +259,7 @@ This tool is **not**:
 
 ## Testing
 
-The test suite (438 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
+The test suite (449 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
 
 The injection defence is tested end to end rather than at the regex level:
 `tests/test_poisoned_page.py` feeds a poisoned page (real prose plus instruction-shaped text) through
@@ -288,7 +289,7 @@ pytest tests/ -v
 ├── citation_formatter.py # APA/MLA/IEEE/BibTeX generation with citation grounding
 ├── eval/                 # Benchmark harness: gold set, three-tier citation scoring, metrics
 ├── scripts/              # CI helpers, incl. the replay-eval PR comment
-└── tests/                # Pytest suite: 438 tests, all offline (LLM/Tavily mocked)
+└── tests/                # Pytest suite: 449 tests, all offline (LLM/Tavily mocked)
 ```
 
 ## Contributing
