@@ -1215,7 +1215,10 @@ def _clean_source_text(text: str) -> str:
 
 
 # API Keys gate & configuration
-def _missing_api_keys():
+def _missing_api_keys(mock: bool = False):
+    """Keys a live run needs; the offline demo makes no provider calls."""
+    if mock:
+        return []
     missing = []
     tav = os.getenv("TAVILY_API_KEY")
     router = os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY")
@@ -1268,10 +1271,12 @@ def _persist_keys_to_env(env_updates: dict) -> bool:
         st.sidebar.error(f"Failed to write .env: {e}")
         return False
 
-missing_keys = _missing_api_keys()
+missing_keys = _missing_api_keys(mock=WEBAPP_MOCK_MODE)
 
 st.sidebar.header("API Keys")
-if missing_keys:
+if WEBAPP_MOCK_MODE:
+    st.sidebar.info("Skipped in offline demo mode; no keys required.")
+elif missing_keys:
     st.sidebar.warning("Missing: " + ", ".join(missing_keys))
     with st.sidebar.expander("Add API Keys", expanded=True):
         tavily = st.text_input("TAVILY_API_KEY", type="password", key="tavily_key_input")
@@ -1788,33 +1793,49 @@ if st.session_state.get("__trigger__"):
         st.session_state["__busy__"] = False
         st.session_state["__trigger__"] = False
     else:
+        status_box = None
         try:
-            from main import app as graph_app
-            import cost_guard
+            if WEBAPP_MOCK_MODE:
+                from webapp_mock import stream_mock_web_events
 
-            # app.py streams the compiled graph directly, so it does not pass
-            # through main.run_research and must apply the same pre-run gate
-            # itself: refuse before any API call when MAX_RUN_COST_USD is set.
-            cost_guard.assert_within_cap(
-                query, deep_research=deep_research, target_word_count=target_word_count
-            )
+                events = stream_mock_web_events(
+                    query,
+                    deep_research=deep_research,
+                    target_word_count=target_word_count,
+                    writing_style=writing_style.lower(),
+                    citation_format=citation_format or "APA",
+                    language=language.lower(),
+                )
+            else:
+                from main import app as graph_app
+                import cost_guard
 
-            # Prepare inputs
-            input_dict = {
-                "query": query,
-                "deep_research": deep_research,
-                "target_word_count": target_word_count,
-                "writing_style": writing_style.lower(),
-                "citation_format": citation_format,
-                "language": language.lower()
-            }
+                # app.py streams the compiled graph directly, so it does not
+                # pass through main.run_research and must apply the same
+                # pre-run gate itself: refuse before any API call when
+                # MAX_RUN_COST_USD is set. The mock demo makes no API calls
+                # and is never gated.
+                cost_guard.assert_within_cap(
+                    query, deep_research=deep_research, target_word_count=target_word_count
+                )
+
+                # Prepare inputs
+                input_dict = {
+                    "query": query,
+                    "deep_research": deep_research,
+                    "target_word_count": target_word_count,
+                    "writing_style": writing_style.lower(),
+                    "citation_format": citation_format,
+                    "language": language.lower()
+                }
+                events = graph_app.stream(input_dict)
 
             status_container = st.container()
             with status_container:
                 status_box = st.status("🚀 Initializing research workflow...", expanded=True)
-            
-            # Use app.stream for granular updates
-            for event in graph_app.stream(input_dict):
+
+            # Use the same progress loop for live graph events and mock events
+            for event in events:
                 for node_name, output in event.items():
                     if node_name == "research":
                         num_found = len(output.get("research", []))
@@ -1842,7 +1863,8 @@ if st.session_state.get("__trigger__"):
             st.success("Research completed! Explore your report below. 🎉")
 
         except Exception as e:
-            status_box.update(label="Research failed", state="error", expanded=False)
+            if status_box is not None:
+                status_box.update(label="Research failed", state="error", expanded=False)
             st.error(f"Research failed: {str(e)}")
             logging.error(f"Research failed: {str(e)}")
         finally:
@@ -1858,6 +1880,11 @@ if st.session_state.research_data and st.session_state.response and not st.sessi
         parsed = {"sections": [{"title": "Response", "content": st.session_state.response}], "references": []}
     
     st.subheader("Structured Summary 📝")
+    if WEBAPP_MOCK_MODE:
+        st.caption(
+            "Offline demo output — fixed climate/agriculture sample, not "
+            "generated from your query; no provider was called."
+        )
     
     # Remove duplicate sections by tracking seen titles
     seen_titles = set()

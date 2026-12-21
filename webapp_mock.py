@@ -49,3 +49,31 @@ def build_mock_web_report(
     )
     assert_valid(report)
     return sources, json.dumps(report, ensure_ascii=False)
+
+
+def stream_mock_web_events(
+    query: str,
+    *,
+    deep_research: bool,
+    target_word_count: int,
+    writing_style: str,
+    citation_format: str,
+    language: str,
+):
+    """Yield the same per-node events as ``graph_app.stream`` for the demo.
+
+    ``app.py`` drives its progress loop and export generation from these two
+    events, so mock mode reuses the live code path instead of a second UI
+    branch. The draft event repeats ``research`` because the UI reads the
+    sources from whichever event carries the draft.
+    """
+    sources, report_json = build_mock_web_report(
+        query,
+        deep_research=deep_research,
+        target_word_count=target_word_count,
+        writing_style=writing_style,
+        citation_format=citation_format,
+        language=language,
+    )
+    yield {"research": {"research": sources}}
+    yield {"draft": {"research": sources, "draft": report_json}}
