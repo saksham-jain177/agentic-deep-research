@@ -17,13 +17,37 @@ not passed off as the whole benchmark. The visible consequence is the boring one
 matters: abstention is graded, contradictions are surfaced instead of averaged, and a
 citation that does not establish its claim costs the run a point.
 
-## Problem
+## What a run produces
 
-Researching a topic thoroughly is time-consuming. You need to find sources, evaluate credibility, synthesize information, and format citations—all before you even start writing.
+A real report from the one live recording in the repo
+([`results/recordings/T1-01.json`](results/recordings/T1-01.json): gold-set query T1-01,
+model `nvidia/nemotron-3-ultra-550b-a55b:free`, 28 sources gathered, 320 s), excerpted
+verbatim from its Key Findings and from the verification block it shipped with:
 
-## Solution
+```markdown
+1. At standard sea-level atmospheric pressure, pure water boils at 100 °C (212 °F), a threshold where its vapor pressure equals the surrounding atmospheric pressure [5,6,10,13,14].
+2. The boiling point declines linearly with increasing elevation because reduced atmospheric pressure lowers the vapor pressure required for bubble formation, with an approximate decrease of 1 °F per 500 ft of ascent [7,8,11,12].
+3. Empirical data indicate that at 5,000 ft above sea level water boils at approximately 203 °F (95 °C), demonstrating the practical significance of this pressure–temperature relationship [12].
 
-This tool automates the research workflow:
+## Verification Summary
+3/6 sections fully supported by gathered sources.
+- **Abstract**: supported (citation coverage: 100%)
+- **Introduction**: supported (citation coverage: 100%)
+- **Literature Review**: partially_supported (citation coverage: 50%)
+- **Key Findings**: supported (citation coverage: 100%)
+- **Analysis**: partially_supported (citation coverage: 17%)
+- **Conclusion**: partially_supported (citation coverage: 29%)
+```
+
+The report arrives with its own verdict attached, and the verdict says half the sections are
+only partially supported. That is the point of the project: you can see where it failed.
+
+Read that recording honestly, as the repository does: it predates the citation-numbering fix
+(every reference was printed as `[1]`, see `CHANGELOG.md`), so on today's harness it scores
+**0.6% citation accuracy (1 supported pair of 155)** — recorded in `eval/README.md` — and the
+four replay fixtures are hand-authored, not live recordings (see [Evaluation](#evaluation)).
+
+## How it works
 
 1. **Search** — Queries Tavily API for relevant sources (filters out social media noise), with parallel variant queries and cross-encoder reranking
 2. **Cache** — Stores results in ChromaDB with semantic search and smart TTL
@@ -79,6 +103,15 @@ take over so generation never blocks.
 The verification pass tells you whether a report passed the agent's own check. `eval/`
 tells you whether the agent is actually getting better: it runs a fixed 40-query gold set
 through the pipeline and reports citation accuracy, grounding, abstention, and cost.
+
+**Coverage today is 4 of 40 queries (10%).** `eval/replays/` holds fixtures for T1-01,
+T1-12, T2-01 and T4-01 only, and they are hand-authored replays rather than recordings of
+the live agent. The committed run says so in the table itself — `Queries scored: 4 (10%
+of gold set)`, `Skipped, not attempted: 36` — and the headline on those four is 72.7%
+citation accuracy over 11 claim–source pairs ([`results/replay-goldset.md`](results/replay-goldset.md);
+re-running `python -m eval run --mode replay` on 2026-12-22 reproduced the same table, now
+with the uncalibrated-judge warning the harness prints). No number here is a 40-query
+benchmark; re-recording the live fixtures is P0 item 1 in [ROADMAP.md](ROADMAP.md).
 
 ```bash
 python -m eval validate                 # check the gold set
