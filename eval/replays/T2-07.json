@@ -1,0 +1,32 @@
+{
+  "query": "What is the evidence that recent climate change is caused by human activity?",
+  "tier": "T2",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Evidence for Human Influence on Recent Climate Change\n\nAtmospheric CO2 concentrations have risen sharply since industrialisation, from about 280 ppm to over 400 ppm [1]. The isotopic signature of atmospheric carbon points to fossil fuel combustion as the source of the added carbon [2]. Observed warming cannot be reproduced by natural forcings alone; only simulations that include greenhouse gas emissions match the temperature record [3].\n\n## References\n\n[1] IPCC. Climate Change 2021: The Physical Science Basis. Retrieved from https://www.ipcc.ch/report/ar6/wg1/chapter/chapter-2/\n[2] NOAA. Carbon isotope measurements and fossil fuel emissions. Retrieved from https://www.noaa.gov/climate/carbon-isotopes\n[3] NASA. Evidence - Climate Change: How Do We Know? Retrieved from https://climate.nasa.gov/evidence/\n",
+  "sources": [
+    {
+      "title": "Climate Change 2021: The Physical Science Basis",
+      "url": "https://www.ipcc.ch/report/ar6/wg1/chapter/chapter-2/",
+      "content": "Atmospheric CO2 concentrations have risen sharply since industrialisation, from about 280 ppm in pre-industrial times to over 400 ppm today."
+    },
+    {
+      "title": "Carbon isotope measurements and fossil fuel emissions",
+      "url": "https://www.noaa.gov/climate/carbon-isotopes",
+      "content": "The isotopic signature of atmospheric carbon points to fossil fuel combustion: the ratio of carbon-13 to carbon-12 in the added CO2 matches fossil fuels rather than volcanic or biogenic sources."
+    },
+    {
+      "title": "Evidence - Climate Change: How Do We Know?",
+      "url": "https://climate.nasa.gov/evidence/",
+      "content": "Observed warming cannot be reproduced by natural forcings alone. Only climate simulations that include greenhouse gas emissions match the observed temperature record."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}

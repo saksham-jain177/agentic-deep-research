@@ -1,0 +1,27 @@
+{
+  "query": "In what year did the Berlin Wall fall?",
+  "tier": "T1",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Fall of the Berlin Wall\n\nThe Berlin Wall fell in 1989 [1]. Its border crossings were opened on the evening of 9 November 1989, after East German official Guenter Schabowski announced that travel restrictions would be lifted [2].\n\n## References\n\n[1] History.com. Berlin Wall. Retrieved from https://www.history.com/topics/cold-war/berlin-wall\n[2] Encyclopaedia Britannica. Berlin Wall. Retrieved from https://www.britannica.com/topic/Berlin-Wall\n",
+  "sources": [
+    {
+      "title": "Berlin Wall",
+      "url": "https://www.history.com/topics/cold-war/berlin-wall",
+      "content": "The Berlin Wall stood from 1961 until 1989. The Berlin Wall fell in 1989 after mass protests and the collapse of East Germany's travel restrictions."
+    },
+    {
+      "title": "Berlin Wall",
+      "url": "https://www.britannica.com/topic/Berlin-Wall",
+      "content": "On the evening of 9 November 1989, East German official Guenter Schabowski announced that travel restrictions would be lifted, and crowds began crossing the Berlin Wall."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}

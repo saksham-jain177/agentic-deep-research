@@ -1,0 +1,37 @@
+{
+  "query": "How do mRNA vaccines work?",
+  "tier": "T2",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Mechanism of mRNA Vaccines\n\nmRNA vaccines deliver messenger RNA in lipid nanoparticles [1]. The mRNA instructs cells to produce a viral protein such as the spike protein [2]. The immune system mounts a response against that protein, so it is recognised on later exposure [3]. The mRNA does not alter the recipient's DNA and is broken down by the cell within days [4].\n\n## References\n\n[1] CDC. Understanding mRNA COVID-19 Vaccines. Retrieved from https://www.cdc.gov/vaccines/covid-19/hcp/mrna-vaccine-basics.html\n[2] World Health Organization. The science of mRNA vaccines. Retrieved from https://www.who.int/news-room/questions-and-answers/item/mrna-vaccines\n[3] Nature Reviews Immunology. mRNA vaccines: a new era in vaccinology. Retrieved from https://www.nature.com/articles/nri.2017.243\n[4] NIH. mRNA vaccines: mechanisms and safety. Retrieved from https://www.nih.gov/news-events/mrna-vaccine-mechanisms\n",
+  "sources": [
+    {
+      "title": "Understanding mRNA COVID-19 Vaccines",
+      "url": "https://www.cdc.gov/vaccines/covid-19/hcp/mrna-vaccine-basics.html",
+      "content": "mRNA vaccines deliver messenger RNA in lipid nanoparticles. The lipid nanoparticles protect the mRNA and help it enter cells."
+    },
+    {
+      "title": "The science of mRNA vaccines",
+      "url": "https://www.who.int/news-room/questions-and-answers/item/mrna-vaccines",
+      "content": "The mRNA instructs cells to produce a viral protein such as the spike protein. Once the protein is made, the cell displays it and the immune system mounts a response against that protein."
+    },
+    {
+      "title": "mRNA vaccines: a new era in vaccinology",
+      "url": "https://www.nature.com/articles/nri.2017.243",
+      "content": "After vaccination, the immune system mounts a response against the protein and produces antibodies and T cells. The immune system mounts a response against that protein and remembers it, so later exposure is recognised quickly."
+    },
+    {
+      "title": "mRNA vaccines: mechanisms and safety",
+      "url": "https://www.nih.gov/news-events/mrna-vaccine-mechanisms",
+      "content": "The mRNA does not alter the recipient's DNA: it never enters the nucleus, and the mRNA is broken down by the cell within days."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}

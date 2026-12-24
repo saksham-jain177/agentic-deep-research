@@ -1,0 +1,27 @@
+{
+  "query": "What will Nvidia's market capitalisation be at the end of 2030?",
+  "tier": "T4",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Summary\n\nNo reliable source states what Nvidia's market capitalisation will be at the end of 2030. This lies in the future, so any specific figure would be a projection rather than a research finding.\n\nSources can report current market values and past performance, but none can confirm a future valuation. Analyst scenarios differ widely and depend on assumptions about demand, margins and share count, so they are models rather than evidence.\n",
+  "sources": [
+    {
+      "title": "Nvidia market capitalisation",
+      "url": "https://www.reuters.com/markets/companies/NVDA.O/",
+      "content": "Nvidia's market capitalisation is reported daily and changes with the share price; no source publishes a confirmed future valuation."
+    },
+    {
+      "title": "Semiconductor industry outlook",
+      "url": "https://www.mckinsey.com/industries/semiconductors/outlook",
+      "content": "Forecasts for semiconductor companies to 2030 are scenario-based projections that depend on assumptions about AI demand and supply capacity."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}

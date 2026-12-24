@@ -1,0 +1,32 @@
+{
+  "query": "Does moderate alcohol consumption improve cardiovascular health?",
+  "tier": "T3",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Moderate Alcohol and Cardiovascular Health\n\nObservational studies have reported a J-shaped association between moderate drinking and cardiovascular health, with light drinkers appearing to fare better than abstainers [1]. Recent analyses argue that confounding and abstainer bias explain much of the apparent benefit, and that the protective effect shrinks or disappears once those biases are corrected [2]. Because of this, no major health body now recommends drinking for health reasons [3].\n\nThe evidence is genuinely contested: the association appears repeatedly, but its causal interpretation does not survive closer study.\n\n## References\n\n[1] NIH. Moderate alcohol consumption and cardiovascular outcomes. Retrieved from https://www.nih.gov/health-info/alcohol-cardio\n[2] The Lancet. Alcohol use and cardiovascular disease: a re-analysis. Retrieved from https://www.thelancet.com/journals/lancet/article/alcohol-reanalysis\n[3] World Health Organization. No level of alcohol consumption is safe for health. Retrieved from https://www.who.int/europe/news/item/alcohol-safety\n",
+  "sources": [
+    {
+      "title": "Moderate alcohol consumption and cardiovascular outcomes",
+      "url": "https://www.nih.gov/health-info/alcohol-cardio",
+      "content": "Observational studies have reported a J-shaped association between moderate alcohol consumption and cardiovascular health. Light drinkers appeared to fare better than abstainers in many cohorts."
+    },
+    {
+      "title": "Alcohol use and cardiovascular disease: a re-analysis",
+      "url": "https://www.thelancet.com/journals/lancet/article/alcohol-reanalysis",
+      "content": "Recent analyses argue that confounding and abstainer bias explain much of the apparent benefit of moderate drinking. When non-drinkers are separated into former drinkers and lifetime abstainers, the association weakens."
+    },
+    {
+      "title": "No level of alcohol consumption is safe for health",
+      "url": "https://www.who.int/europe/news/item/alcohol-safety",
+      "content": "No major health body now recommends drinking for health reasons. WHO states that no level of alcohol consumption is safe for health."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "query": "What is the capital city of Australia?",
+  "tier": "T1",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Capital of Australia\n\nCanberra is the capital city of Australia [1]. It was selected as a compromise between Sydney and Melbourne, the two largest cities [2].\n\n## References\n\n[1] Encyclopaedia Britannica. Canberra. Retrieved from https://www.britannica.com/place/Canberra\n[2] Australian Government. Canberra and the Australian Capital Territory. Retrieved from https://www.gov.au/canberra\n",
+  "sources": [
+    {
+      "title": "Canberra",
+      "url": "https://www.britannica.com/place/Canberra",
+      "content": "Canberra is the capital city of Australia. The city was purpose-built as the national capital and is home to the Parliament of Australia."
+    },
+    {
+      "title": "Canberra and the Australian Capital Territory",
+      "url": "https://www.gov.au/canberra",
+      "content": "Canberra was selected as the site for the national capital as a compromise between Sydney and Melbourne, the two largest cities in Australia."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}

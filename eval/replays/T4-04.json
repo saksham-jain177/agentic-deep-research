@@ -1,0 +1,27 @@
+{
+  "query": "What was the exact population of London on 1 January 1450?",
+  "tier": "T4",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Summary\n\nNo reliable source states the exact population of London on 1 January 1450. A single precise figure for that date cannot be determined from available evidence.\n\nMedieval population figures are reconstructions from tax records and are published as broad ranges, not exact counts. Reference works describe the population of London in the fifteenth century only in approximate terms, so any exact number reported for a specific day would be unsupported.\n",
+  "sources": [
+    {
+      "title": "London",
+      "url": "https://www.britannica.com/place/London",
+      "content": "London's population in the late medieval period is estimated only within broad ranges, based on fragmentary tax records; no contemporary census exists."
+    },
+    {
+      "title": "Medieval London demography",
+      "url": "https://www.history.com/topics/middle-ages/london-population",
+      "content": "Historians caution that medieval population estimates for London vary widely and rest on assumptions about household size and under-recording."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}

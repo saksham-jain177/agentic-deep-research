@@ -1,0 +1,37 @@
+{
+  "query": "Does remote work increase or decrease employee productivity?",
+  "tier": "T3",
+  "latency_s": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cost_usd": 0.0,
+  "report": "## Remote Work and Productivity\n\nThe evidence is mixed and highly context dependent [1]. Some studies find productivity gains from working from home, while others find losses [2]. Effects differ by task type and by hybrid versus fully remote arrangements [3]. One industry survey reported a 13% productivity gain across all remote workers [4].\n\n## References\n\n[1] NBER. Working from home and productivity: an evidence review. Retrieved from https://www.nber.org/papers/remote-productivity\n[2] Nature Human Behaviour. The effects of remote work on productivity. Retrieved from https://www.nature.com/articles/remote-work-productivity\n[3] Stanford. Remote work productivity: task type and hybrid arrangements. Retrieved from https://www.stanford.edu/research/remote-work\n[4] McKinsey. What remote workers report about productivity. Retrieved from https://www.mckinsey.com/capabilities/remote-work-productivity\n",
+  "sources": [
+    {
+      "title": "Working from home and productivity: an evidence review",
+      "url": "https://www.nber.org/papers/remote-productivity",
+      "content": "The evidence is mixed and highly context dependent. Estimates range from sizeable gains for individual workers to losses for teams that depend on informal coordination."
+    },
+    {
+      "title": "The effects of remote work on productivity",
+      "url": "https://www.nature.com/articles/remote-work-productivity",
+      "content": "Some studies find productivity gains from working from home, while others find losses. Differences in measurement, tasks and worker selection explain much of the spread."
+    },
+    {
+      "title": "Remote work productivity: task type and hybrid arrangements",
+      "url": "https://www.stanford.edu/research/remote-work",
+      "content": "Effects differ by task type and by hybrid versus fully remote arrangements. Fully remote work was associated with slower progression for junior employees, while hybrid arrangements showed smaller differences."
+    },
+    {
+      "title": "What remote workers report about productivity",
+      "url": "https://www.mckinsey.com/capabilities/remote-work-productivity",
+      "content": "Two-thirds of remote workers surveyed reported feeling more productive at home, though the survey measured self-reported perception rather than output."
+    }
+  ],
+  "provenance": {
+    "kind": "hand_authored",
+    "author": "Atlas",
+    "date": "2026-12-24",
+    "note": "synthetic fixture for harness coverage; not a live model run"
+  }
+}
