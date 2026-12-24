@@ -12,7 +12,7 @@ Generate comprehensive research reports on any topic using AI-powered web search
 Those optimise for a readable report; this one optimises for a **defensible** one, and
 measures the difference. It scores its own citations against a fixed 40-query gold set,
 publishes the command that reproduces every number in this README, and prints the
-coverage alongside the score — so a measurement over 4 recorded queries is labelled 10%,
+coverage alongside the score — so a measurement over 12 recorded queries is labelled 30%,
 not passed off as the whole benchmark. The visible consequence is the boring one that
 matters: abstention is graded, contradictions are surfaced instead of averaged, and a
 citation that does not establish its claim costs the run a point.
@@ -45,7 +45,7 @@ only partially supported. That is the point of the project: you can see where it
 Read that recording honestly, as the repository does: it predates the citation-numbering fix
 (every reference was printed as `[1]`, see `CHANGELOG.md`), so on today's harness it scores
 **0.6% citation accuracy (1 supported pair of 155)** — recorded in `eval/README.md` — and the
-four replay fixtures are hand-authored, not live recordings (see [Evaluation](#evaluation)).
+replay fixtures are hand-authored, not live recordings (see [Evaluation](#evaluation)).
 
 ## How it works
 
@@ -104,17 +104,40 @@ The verification pass tells you whether a report passed the agent's own check. `
 tells you whether the agent is actually getting better: it runs a fixed 40-query gold set
 through the pipeline and reports citation accuracy, grounding, abstention, and cost.
 
-**Coverage today is 4 of 40 queries (10%).** `eval/replays/` holds fixtures for T1-01,
-T1-12, T2-01 and T4-01 only, and they are hand-authored replays rather than recordings of
-the live agent. The committed run says so in the table itself — `Queries scored: 4 (10%
-of gold set)`, `Skipped, not attempted: 36` — and the headline on those four is 72.7%
-citation accuracy over 11 claim–source pairs ([`results/replay-goldset.md`](results/replay-goldset.md);
-re-running `python -m eval run --mode replay` on 2026-12-22 reproduced the same table, now
-with the uncalibrated-judge warning the harness prints). No number here is a 40-query
-benchmark; re-recording the live fixtures is P0 item 1 in [ROADMAP.md](ROADMAP.md).
+**Coverage today is 12 of 40 queries (30%)** — `python -m eval coverage` prints the split:
+
+```
+Eval coverage: 12/40 gold queries have a replay recording (30.0%)
+
+By tier:
+  T1: 4/12
+  T2: 3/12
+  T3: 2/8
+  T4: 3/8
+
+Provenance:
+  live_recorded: 0
+  hand_authored: 8
+  unknown: 4
+```
+
+`eval/replays/` holds **no recording of the live agent**. Eight fixtures carry an explicit
+`hand_authored` provenance block; the other four (T1-01, T1-12, T2-01, T4-01) predate the
+provenance field and are reported `unknown`, so they are not counted as live. The committed
+run says the same in its table — `Queries scored: 12 (30% of gold set)`, `Skipped, not
+attempted: 28` — and on those twelve synthetic fixtures the heuristic judge scores 86.2%
+citation accuracy over 29 claim–source pairs ([`results/replay-goldset.md`](results/replay-goldset.md)).
+The earlier 4-fixture slice — 72.7% over 11 pairs, `Queries scored: 4 (10% of gold set)` —
+is still the number to quote for T1-01/T1-12/T2-01/T4-01 alone, and is reproduced exactly by
+`python -m eval run --mode replay --ids T1-01,T1-12,T2-01,T4-01`. Fixture latency and cost
+are not measurements on the hand-authored files, so those two rows are meaningless across
+the mixed set (p50/p95 ignore zero latency; mean cost is diluted by zero-cost fixtures). No
+number here is a 40-query benchmark; re-recording the live fixtures is P0 item 1 in
+[ROADMAP.md](ROADMAP.md).
 
 ```bash
 python -m eval validate                 # check the gold set
+python -m eval coverage                 # covered/total, per-tier, provenance, uncovered ids
 python -m eval run --mode replay        # deterministic run over committed fixtures
 python -m eval report --results results/smoke.json --out results/smoke.md
 ```
@@ -304,7 +327,7 @@ This tool is **not**:
 
 ## Testing
 
-The test suite (454 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
+The test suite (481 offline tests — all LLM and Tavily calls are mocked; the full suite runs without API keys) covers evidence extraction, citation validation and bibliography numbering, section-level draft retry, reranking, prompt-injection sanitization, log redaction, token budgets, output-token caps, model fallback, timeouts, and the evaluation harness — including the PR CI job that replays the gold set and posts the delta table.
 
 The injection defence is tested end to end rather than at the regex level:
 `tests/test_poisoned_page.py` feeds a poisoned page (real prose plus instruction-shaped text) through
@@ -334,7 +357,7 @@ pytest tests/ -v
 ├── citation_formatter.py # APA/MLA/IEEE/BibTeX generation with citation grounding
 ├── eval/                 # Benchmark harness: gold set, three-tier citation scoring, metrics
 ├── scripts/              # CI helpers, incl. the replay-eval PR comment
-└── tests/                # Pytest suite: 454 tests, all offline (LLM/Tavily mocked)
+└── tests/                # Pytest suite: 481 tests, all offline (LLM/Tavily mocked)
 ```
 
 ## Contributing

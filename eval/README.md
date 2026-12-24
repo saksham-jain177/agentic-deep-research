@@ -12,11 +12,12 @@ and cost — reproducibly, offline, with no API keys required.
 ```
 eval/
 ├── goldset/queries.json   # 40 stratified queries with expected claims
-├── replays/               # committed pipeline recordings (deterministic runs)
+├── replays/               # committed pipeline fixtures (deterministic runs)
 ├── citations.py           # report -> references + sentence-level claims
 ├── verify.py              # three-tier (claim, source) verification
 ├── judge.py               # heuristic + LLM judges
 ├── metrics.py             # aggregation, kappa, abstention detection
+├── coverage.py            # recorded/total queries, per tier, fixture provenance
 ├── runner.py              # replay / live execution
 ├── report.py              # Markdown tables, run comparison
 └── __main__.py            # CLI
@@ -31,6 +32,7 @@ thing it measures.
 
 ```bash
 python -m eval validate                    # check the gold set structure
+python -m eval coverage                    # covered/total, per tier, provenance, uncovered ids
 python -m eval run --mode replay           # deterministic run over committed fixtures
 python -m eval run --mode replay --ids T1-01,T4-01 --out results/smoke.json
 python -m eval report --results results/smoke.json --out results/smoke.md
@@ -41,9 +43,55 @@ A full run over the shipped fixtures is a smoke test, not a benchmark — see
 
 `python -m eval run --mode replay` walks the whole gold set and reports the
 gap explicitly: queries without a recording count as **skipped**, not errors,
-and the table prints `Queries scored 4 (10% of gold set)`. Committed example:
+and the table prints `Queries scored 12 (30% of gold set)`. Committed example:
 [results/replay-goldset.md](../results/replay-goldset.md). Quote a headline
 number together with its coverage row, never on its own.
+
+## Coverage and provenance
+
+`python -m eval coverage` prints, as plain text, how much of the gold set the
+replay fixtures actually cover and where each fixture came from:
+
+```
+Eval coverage: 12/40 gold queries have a replay recording (30.0%)
+
+By tier:
+  T1: 4/12
+  T2: 3/12
+  T3: 2/8
+  T4: 3/8
+
+Provenance:
+  live_recorded: 0
+  hand_authored: 8
+  unknown: 4
+
+Uncovered queries (28): T1-02, T1-04, ...
+Recordings not in gold set: none
+```
+
+Every replay fixture may carry an optional `provenance` block:
+
+```json
+"provenance": {
+  "kind": "hand_authored",
+  "author": "Atlas",
+  "date": "2026-12-24",
+  "note": "synthetic fixture for harness coverage; not a live model run"
+}
+```
+
+- `live_recorded` — written by a real agent run. `eval run --mode live
+  --record-dir DIR` stamps this automatically.
+- `hand_authored` — written by a person to exercise the harness. It is a
+  synthetic report, not model output, and must say so in `note`.
+- `unknown` — no `provenance` block (every fixture committed before the field
+  existed), or a block whose `kind` is not one of the two above. Fixtures
+  without the field still load; they are reported as `unknown`, never guessed
+  to be live.
+
+`Recordings not in gold set` lists fixture files whose id is not a gold query —
+a mistyped id or a retired query would otherwise sit unused without a warning.
 
 ## What is measured
 
@@ -129,8 +177,9 @@ command exits non-zero below 0.6 so it can gate a release.
 ## Recording fixtures
 
 `--mode live` runs the real agent (requires API keys) and `--record-dir`
-saves one JSON per query. Commit those to `eval/replays/` and every later
-`--mode replay` run is free, instant, and deterministic:
+saves one JSON per query, stamped `"provenance": {"kind": "live_recorded", ...}`.
+Commit those to `eval/replays/` and every later `--mode replay` run is free,
+instant, and deterministic:
 
 ```bash
 python -m eval run --mode live --record-dir eval/replays --limit 5 --out results/live.json
@@ -139,6 +188,12 @@ python -m eval run --mode live --record-dir eval/replays --limit 5 --out results
 Re-record deliberately, and keep the old fixtures in git history — that is
 how you show a number moved because the agent changed, not because the test
 did.
+
+The shipped fixtures are **not** live recordings: 8 are `hand_authored`
+fixtures added to widen tier coverage (T1-03, T1-05, T2-04, T2-07, T3-01,
+T3-04, T4-04, T4-07), and the 4 originals predate the `provenance` field and
+load as `unknown`. `python -m eval coverage` reports that split; keep it that
+way in any prose that quotes a replay number.
 
 ## Ablations
 
@@ -184,10 +239,10 @@ supported):
 | --- | --- | --- |
 | `citation_accuracy` | 14.3% (1/7) | 0.6% (1/155) |
 
-On the four hand-authored fixtures the numbers do not move (72.7% both ways):
-those fixtures contain no unresolved citations and no judge failures. That is
-the intended behaviour — the fix changes nothing where nothing was broken, and
-changes everything where the old denominator was hiding the damage.
+On the four original hand-authored fixtures (T1-01, T1-12, T2-01, T4-01) the numbers
+do not move (72.7% both ways): those fixtures contain no unresolved citations and no
+judge failures. That is the intended behaviour — the fix changes nothing where nothing
+was broken, and changes everything where the old denominator was hiding the damage.
 
 ## Agent-side defect it exposed — now fixed
 

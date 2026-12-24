@@ -9,7 +9,9 @@ versions get real tags.
 Measurement note: every "tests" figure is the offline suite
 (`python -m pytest`, no API key required) at that point in history. The eval
 numbers are cited from `results/replay-goldset.md` and carry their coverage
-(4 of 40 gold queries currently have replay recordings), not as a 40-query claim.
+(12 of 40 gold queries have replay fixtures — 8 `hand_authored`, 4
+pre-provenance `unknown`, 0 `live_recorded`; `python -m eval coverage` prints
+the split), not as a 40-query claim.
 
 ## [Unreleased]
 
@@ -24,6 +26,19 @@ numbers are cited from `results/replay-goldset.md` and carry their coverage
   stack (langchain 0.3.30, langchain-core 0.3.86, langgraph 0.3.34, pydantic 2.14.3).
 
 ### Added
+- **Eval coverage command and fixture provenance.** `python -m eval coverage` prints, as
+  deterministic plain text, how many of the 40 gold queries have a replay fixture, per tier,
+  the provenance breakdown (`live_recorded` / `hand_authored` / `unknown`), the uncovered
+  query ids and any recording whose id is not a gold query. Fixtures may carry an optional
+  `provenance` block; files without one still load and report as `unknown`, so a synthetic
+  fixture can never be counted as a live run. `eval run --mode live --record-dir` stamps
+  `live_recorded` automatically. Eight `hand_authored` fixtures added (T1-03, T1-05, T2-04,
+  T2-07, T3-01, T3-04, T4-04, T4-07), labelled "synthetic fixture for harness coverage; not
+  a live model run": coverage 4/40 -> 12/40 (T1 4/12, T2 3/12, T3 2/8, T4 3/8; provenance
+  hand_authored 8, unknown 4, live_recorded 0). The replay over the 12 fixtures scores 86.2%
+  citation accuracy over 29 pairs (heuristic judge, uncalibrated); the original 4-fixture
+  slice is unchanged at 72.7% over 11 pairs. `tests/test_eval_coverage.py` (27 tests);
+  suite 481 passed.
 - **Versioned report contract** (ROADMAP item 21): `report_contract.py` pins the shape of the report
   dict the pipeline emits — `SCHEMA_VERSION` ("1.0"), documented key sets, `validate()` returning
   human-readable violations — and `tests/test_report_contract.py` runs the offline mock pipeline
