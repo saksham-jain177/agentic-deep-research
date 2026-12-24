@@ -25,7 +25,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 from .citations import parse_report
 from .judge import Judge
 from .metrics import compute_metrics, detect_abstention, metrics_by_tier
-from .schema import GoldQuery, PipelineOutput, QueryResult, SKIP_PREFIX
+from .schema import GoldQuery, PipelineOutput, Provenance, QueryResult, SKIP_PREFIX, parse_provenance
 from .verify import LinkChecker, count_covered_claims, verify_pairs
 
 Pipeline = Callable[[GoldQuery], PipelineOutput]
@@ -83,6 +83,9 @@ def replay_pipeline(replay_dir: str) -> Pipeline:
             output_tokens=int(payload.get("output_tokens", 0)),
             cost_usd=float(payload.get("cost_usd", 0.0)),
             error=str(payload.get("error", "")),
+            # Fixtures without a provenance block (everything committed before
+            # the field existed) still load, and are reported as unknown.
+            provenance=parse_provenance(payload.get("provenance")),
         )
 
     return run
@@ -176,8 +179,14 @@ def evaluate(
     limit: Optional[int] = None,
     record_dir: Optional[str] = None,
     ids: Optional[Sequence[str]] = None,
+    record_provenance: Optional[Provenance] = None,
 ) -> List[QueryResult]:
-    """Evaluate every gold query; one failure never aborts the run."""
+    """Evaluate every gold query; one failure never aborts the run.
+
+    ``record_provenance`` is written into each recorded fixture under
+    ``record_dir``. Leave it None unless the outputs really came from a live
+    agent run: an unlabelled recording loads back as ``unknown``.
+    """
     selected = [q for q in queries if not tiers or q.tier in tiers]
     if ids:
         wanted = set(ids)
@@ -190,22 +199,21 @@ def evaluate(
         output = pipeline(gold)
         if record_dir:
             os.makedirs(record_dir, exist_ok=True)
+            record = {
+                "query": gold.query,
+                "tier": gold.tier,
+                "report": output.report,
+                "sources": output.sources,
+                "latency_s": output.latency_s,
+                "input_tokens": output.input_tokens,
+                "output_tokens": output.output_tokens,
+                "cost_usd": output.cost_usd,
+                "error": output.error,
+            }
+            if record_provenance is not None:
+                record["provenance"] = record_provenance.to_dict()
             with open(os.path.join(record_dir, f"{gold.id}.json"), "w", encoding="utf-8") as handle:
-                json.dump(
-                    {
-                        "query": gold.query,
-                        "tier": gold.tier,
-                        "report": output.report,
-                        "sources": output.sources,
-                        "latency_s": output.latency_s,
-                        "input_tokens": output.input_tokens,
-                        "output_tokens": output.output_tokens,
-                        "cost_usd": output.cost_usd,
-                        "error": output.error,
-                    },
-                    handle,
-                    indent=2,
-                )
+                json.dump(record, handle, indent=2)
 
         result = QueryResult(
             query_id=gold.id,
@@ -218,6 +226,7 @@ def evaluate(
             output_tokens=output.output_tokens,
             n_sources=len(output.sources),
             error=output.error,
+            provenance=output.provenance,
         )
 
         if not output.error and output.report.strip():

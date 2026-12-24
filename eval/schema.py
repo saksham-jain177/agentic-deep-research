@@ -20,6 +20,53 @@ TIER_DESCRIPTIONS = {
 # and reported as coverage, so a partial replay cannot read as a full measurement.
 SKIP_PREFIX = "skipped:"
 
+# Where a replay fixture came from. ``live_recorded`` means the file was written
+# by a real agent run (``eval run --mode live --record-dir``); ``hand_authored``
+# means a person wrote it to exercise the harness; ``unknown`` is the default
+# for fixtures that predate this field - it is reported as unknown rather than
+# guessed at, so a synthetic fixture is never silently counted as a live run.
+PROVENANCE_LIVE = "live_recorded"
+PROVENANCE_HAND = "hand_authored"
+PROVENANCE_UNKNOWN = "unknown"
+PROVENANCE_KINDS = (PROVENANCE_LIVE, PROVENANCE_HAND, PROVENANCE_UNKNOWN)
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """Origin of one replay fixture.
+
+    ``kind`` is one of :data:`PROVENANCE_KINDS`. The remaining fields are free
+    text and are kept as recorded; an absent ``provenance`` block loads as
+    ``kind="unknown"`` so older recordings keep working unchanged.
+    """
+
+    kind: str = PROVENANCE_UNKNOWN
+    author: str = ""
+    date: str = ""
+    note: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"kind": self.kind, "author": self.author, "date": self.date, "note": self.note}
+
+
+def parse_provenance(raw: Any) -> Provenance:
+    """Parse a fixture's ``provenance`` block, tolerating anything missing.
+
+    Unrecognised shapes or kinds collapse to ``unknown``: an unreadable label
+    must not be promoted into a claim that the recording is live.
+    """
+    if not isinstance(raw, dict):
+        return Provenance()
+    kind = str(raw.get("kind", "")).strip().lower()
+    if kind not in (PROVENANCE_LIVE, PROVENANCE_HAND):
+        kind = PROVENANCE_UNKNOWN
+    return Provenance(
+        kind=kind,
+        author=str(raw.get("author", "") or ""),
+        date=str(raw.get("date", "") or ""),
+        note=str(raw.get("note", "") or ""),
+    )
+
 
 @dataclass(frozen=True)
 class GoldClaim:
@@ -113,6 +160,7 @@ class PipelineOutput:
     output_tokens: int = 0
     cost_usd: float = 0.0
     error: str = ""
+    provenance: Provenance = field(default_factory=Provenance)
 
 
 @dataclass
@@ -137,6 +185,8 @@ class QueryResult:
     # exceeds len(pairs), the per-query cap silently truncated evaluation.
     pairs_expected: int = 0
     truncated: bool = False
+    # Origin of the fixture this query was scored from (defaults to unknown).
+    provenance: Provenance = field(default_factory=Provenance)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -156,6 +206,7 @@ class QueryResult:
             "pairs_expected": self.pairs_expected,
             "truncated": self.truncated,
             "error": self.error,
+            "provenance": self.provenance.to_dict(),
             "pairs": [p.__dict__ for p in self.pairs],
         }
 

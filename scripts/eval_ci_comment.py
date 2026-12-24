@@ -93,8 +93,10 @@ def build_comment(base_run: Dict[str, object], cand_run: Dict[str, object]) -> T
             else "**Worse than `main`:** " + "; ".join(worse)
         ),
         "",
-        "Coverage is part of the number: 4 of 40 gold queries have replay recordings, so these "
-        "are not 40-query results and must not be quoted as such (see `ROADMAP.md` P0 item 1). "
+        f"Coverage is part of the number: {c_scored} of {cand.get('n_queries')} gold queries have "
+        "replay recordings, so these are not full-gold-set results and must not be quoted as "
+        "such (see `ROADMAP.md` P0 item 1; `python -m eval coverage` prints the per-tier and "
+        "provenance split). "
         "Latency and cost come from those recordings too, so a pipeline change cannot move them "
         "here - they only move when the fixtures are re-recorded. Read a zero delta in those rows "
         "as *not measured*, not as *not slower*.",

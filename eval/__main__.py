@@ -1,6 +1,7 @@
 """CLI for the evaluation harness.
 
     python -m eval validate
+    python -m eval coverage
     python -m eval run --mode replay --out results/baseline.json
     python -m eval run --mode live --record-dir eval/replays --limit 5
     python -m eval report --results results/baseline.json --out results/baseline.md
@@ -16,11 +17,13 @@ import os
 import sys
 from typing import Dict, List, Optional
 
+from .coverage import compute_coverage, render_coverage
 from .goldset import load_goldset, tier_counts, validate_goldset
 from .judge import HeuristicJudge, build_openrouter_judge
 from .metrics import load_calibration
 from .report import compare_runs, render_markdown
 from .runner import RunMetadata, build_payload, evaluate, live_pipeline, replay_pipeline, save_payload
+from .schema import PROVENANCE_LIVE, Provenance
 from .verify import default_link_checker
 
 DEFAULT_GOLDSET = os.path.join(os.path.dirname(__file__), "goldset", "queries.json")
@@ -39,6 +42,13 @@ def _judge(args):
         )
         return HeuristicJudge()
     return judge
+
+
+def cmd_coverage(args) -> int:
+    queries = load_goldset(args.goldset)
+    report = compute_coverage(queries, args.replay_dir)
+    print(render_coverage(report))
+    return 0
 
 
 def cmd_validate(args) -> int:
@@ -109,6 +119,18 @@ def cmd_run(args) -> int:
 
     calibration = _resolve_calibration(args)
 
+    # Only a live run is a recording of the agent. A replay written back with
+    # --record-dir is a copy of a fixture and is recorded without a provenance
+    # label (it loads back as unknown) rather than being relabelled as live.
+    record_provenance = None
+    if args.record_dir and args.mode == "live":
+        record_provenance = Provenance(
+            kind=PROVENANCE_LIVE,
+            author="",
+            date="",
+            note="recorded by eval run --mode live --record-dir",
+        )
+
     results = evaluate(
         queries,
         pipeline,
@@ -118,6 +140,7 @@ def cmd_run(args) -> int:
         limit=args.limit,
         record_dir=args.record_dir,
         ids=[i.strip() for i in args.ids.split(",")] if args.ids else None,
+        record_provenance=record_provenance,
     )
 
     payload = build_payload(
@@ -184,6 +207,11 @@ def build_parser() -> argparse.ArgumentParser:
     validate = sub.add_parser("validate", help="check the gold set for structural problems")
     validate.add_argument("--goldset", default=DEFAULT_GOLDSET)
     validate.set_defaults(func=cmd_validate)
+
+    coverage = sub.add_parser("coverage", help="which gold queries have a replay recording, and its provenance")
+    coverage.add_argument("--goldset", default=DEFAULT_GOLDSET)
+    coverage.add_argument("--replay-dir", default=DEFAULT_REPLAY_DIR)
+    coverage.set_defaults(func=cmd_coverage)
 
     run = sub.add_parser("run", help="evaluate the agent against the gold set")
     run.add_argument("--mode", choices=("replay", "live"), default="replay")
