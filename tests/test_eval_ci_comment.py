@@ -121,4 +121,4 @@ def test_committed_baseline_file_still_parses():
         shipped = json.load(handle)
     body, _ = mod.build_comment(shipped, copy.deepcopy(shipped))
     assert "**Comparable.**" in body
-    assert mod.scored_queries(shipped["metrics"]) == 4
+    assert mod.scored_queries(shipped["metrics"]) == 12
